@@ -1,0 +1,18 @@
+# User-supplied Microsoft & game files (NEVER commit)
+Hacked_Xefu_Pack/
+Compatibility/
+*.xex
+!assets/default.xex
+*.xbe
+*.iso
+*.xiso
+
+# Local notes & build/runtime artifacts
+Juegos de Xbox original nativos en Xbox 360 (sin HddX).md
+.venv/
+build/
+dist/
+__pycache__/
+*.pyc
+*.log
+settings.json
