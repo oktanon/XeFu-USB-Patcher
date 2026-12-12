@@ -14,18 +14,23 @@
 
 enum {
 	LAUNCH_DATA_BYTES = 1020,
+	LAUNCH_X_OFFSET = 0x040,
+	LAUNCH_Y_OFFSET = 0x0D0,
+	LAUNCH_CACHE_OFFSET = 0x160,
+	LAUNCH_PATH_SLOT_BYTES = 0x90,
 	XBE_PATH_OFFSET = 508, // 0x1FC
 	XBE_PATH_MAX_BYTES = LAUNCH_DATA_BYTES - XBE_PATH_OFFSET,
 	PATH_BUF_BYTES = 512,
 };
 
-typedef void (*XamLoaderLaunchTitleExFn)(
+typedef NTSTATUS (*XamLoaderLaunchTitleExFn)(
 	const char *launch_path, const char *mount_path, const char *cmd_line, uint32_t flags);
 
 typedef struct {
 	char xefu[128];
 	char xefutitle[128];
 	char xbe[128];
+	char launch_mode[32];
 	uint32_t skip_logo;
 	uint32_t region_flags;
 } Config;
@@ -97,6 +102,8 @@ static void load_config(Config *cfg)
 			snprintf(cfg->xefutitle, sizeof(cfg->xefutitle), "%s", val);
 		else if (strcmp(key, "xbe") == 0)
 			snprintf(cfg->xbe, sizeof(cfg->xbe), "%s", val);
+		else if (strcmp(key, "launch_mode") == 0)
+			snprintf(cfg->launch_mode, sizeof(cfg->launch_mode), "%s", val);
 		else if (strcmp(key, "skip_logo") == 0)
 			cfg->skip_logo = (uint32_t)strtoul(val, NULL, 0);
 		else if (strcmp(key, "region_flags") == 0)
@@ -105,16 +112,41 @@ static void load_config(Config *cfg)
 	fclose(f);
 }
 
+static bool equals_ignore_case(const char *a, const char *b)
+{
+	while (*a && *b) {
+		if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+			return false;
+		a++;
+		b++;
+	}
+	return *a == '\0' && *b == '\0';
+}
+
 static void resolve_xefutitle(Config *cfg)
 {
+	if (equals_ignore_case(cfg->xefutitle, "none")) {
+		cfg->xefutitle[0] = '\0';
+		return;
+	}
 	if (cfg->xefutitle[0])
 		return;
-	if (strstr(cfg->xefu, "7b") != NULL)
+	if (equals_ignore_case(cfg->xefu, "xefu.xex") ||
+		equals_ignore_case(cfg->xefu, "xefu1_1.xex") ||
+		equals_ignore_case(cfg->xefu, "xefu2.xex") ||
+		equals_ignore_case(cfg->xefu, "xefu3.xex")) {
+		cfg->xefutitle[0] = '\0';
+	} else if (strstr(cfg->xefu, "xefu5") != NULL) {
+		snprintf(cfg->xefutitle, sizeof(cfg->xefutitle), "xefutitle5.xex");
+	} else if (strstr(cfg->xefu, "xefu6") != NULL) {
+		snprintf(cfg->xefutitle, sizeof(cfg->xefutitle), "xefutitle6.xex");
+	} else if (strstr(cfg->xefu, "7b") != NULL) {
 		snprintf(cfg->xefutitle, sizeof(cfg->xefutitle), "xefutitle7b.xex");
-	else if (strstr(cfg->xefu, "2019") != NULL || strstr(cfg->xefu, "2021") != NULL)
+	} else if (strstr(cfg->xefu, "2019") != NULL || strstr(cfg->xefu, "2021") != NULL) {
 		snprintf(cfg->xefutitle, sizeof(cfg->xefutitle), "xefutitle.xex");
-	else
+	} else {
 		snprintf(cfg->xefutitle, sizeof(cfg->xefutitle), "xefutitle7.xex");
+	}
 }
 
 static bool extract_base_dir(char *out, size_t out_sz)
@@ -159,7 +191,7 @@ static void write_be32(uint8_t *dst, uint32_t val)
 
 int main(void)
 {
-	xsdk_log_write("xefu_usb: starting (image=%s)", ExLoadedImageName ? ExLoadedImageName : "<null>");
+	xsdk_log_write("xefu_usb: starting build=3 (image=%s)", ExLoadedImageName ? ExLoadedImageName : "<null>");
 
 	char base_dir[PATH_BUF_BYTES];
 	if (!extract_base_dir(base_dir, sizeof(base_dir)))
@@ -169,7 +201,7 @@ int main(void)
 	load_config(&cfg);
 	resolve_xefutitle(&cfg);
 	xsdk_log_write("xefu_usb: config xefu=%s xefutitle=%s xbe=%s skip_logo=%u region_flags=0x%08X",
-		cfg.xefu, cfg.xefutitle, cfg.xbe, (unsigned)cfg.skip_logo, (unsigned)cfg.region_flags);
+		cfg.xefu, cfg.xefutitle[0] ? cfg.xefutitle : "<none>", cfg.xbe, (unsigned)cfg.skip_logo, (unsigned)cfg.region_flags);
 
 	// Ensure writable save & cache directories exist on the USB/base folder.
 	ensure_dir("game:/xbox1");
@@ -186,10 +218,12 @@ int main(void)
 		xsdk_log_write("xefu_usb: missing %s", check_path);
 		return 1;
 	}
-	snprintf(check_path, sizeof(check_path), "game:/hddx/Compatibility/%s", cfg.xefutitle);
-	if (!file_exists(check_path)) {
-		xsdk_log_write("xefu_usb: missing %s", check_path);
-		return 1;
+	if (cfg.xefutitle[0]) {
+		snprintf(check_path, sizeof(check_path), "game:/hddx/Compatibility/%s", cfg.xefutitle);
+		if (!file_exists(check_path)) {
+			xsdk_log_write("xefu_usb: missing %s", check_path);
+			return 1;
+		}
 	}
 	snprintf(check_path, sizeof(check_path), "game:/game/%s", cfg.xbe);
 	if (!file_exists(check_path)) {
@@ -220,7 +254,16 @@ int main(void)
 		return 1;
 	}
 
+	const size_t x_len = strlen(target_x);
+	const size_t y_len = strlen(base_dir);
+	const size_t cache_len = strlen(target_cache);
 	const size_t xbe_len = strlen(xbe_device_path);
+	if (x_len + 1 > LAUNCH_PATH_SLOT_BYTES ||
+		y_len + 1 > LAUNCH_PATH_SLOT_BYTES ||
+		cache_len + 1 > LAUNCH_PATH_SLOT_BYTES) {
+		xsdk_log_write("xefu_usb: USB symlink path exceeds %u bytes", (unsigned)LAUNCH_PATH_SLOT_BYTES);
+		return 1;
+	}
 	if (xbe_len + 1 > XBE_PATH_MAX_BYTES) {
 		xsdk_log_write("xefu_usb: XBE path exceeds 511 bytes (%u)", (unsigned)xbe_len);
 		return 1;
@@ -231,12 +274,29 @@ int main(void)
 	write_be32(launch_data + 0x00, 1);
 	write_be32(launch_data + 0x08, cfg.skip_logo ? 2U : 0U);
 	write_be32(launch_data + 0x0C, cfg.region_flags);
+	memcpy(launch_data + LAUNCH_X_OFFSET, target_x, x_len + 1);
+	memcpy(launch_data + LAUNCH_Y_OFFSET, base_dir, y_len + 1);
+	memcpy(launch_data + LAUNCH_CACHE_OFFSET, target_cache, cache_len + 1);
 	memcpy(launch_data + XBE_PATH_OFFSET, xbe_device_path, xbe_len + 1);
 
 	const uint32_t set_res = XamLoaderSetLaunchData(launch_data, sizeof(launch_data));
 	xsdk_log_write("xefu_usb: XamLoaderSetLaunchData -> 0x%08X", (unsigned)set_res);
 	if (set_res != ERROR_SUCCESS)
 		return 1;
+
+	if (strcmp(cfg.launch_mode, "title") == 0) {
+		xsdk_log_write("xefu_usb: launching via XamLoaderLaunchTitle %s (xbe=%s)", xefu_launch_path, xbe_device_path);
+		fflush(NULL);
+		xsdk_log_close();
+		XamLoaderLaunchTitle(xefu_launch_path, 0);
+		FILE *ef = fopen("game:/launch_err.txt", "w");
+		if (ef) {
+			fprintf(ef, "XamLoaderLaunchTitle returned unexpectedly\n");
+			fflush(ef);
+			fclose(ef);
+		}
+		return 1;
+	}
 
 	HANDLE xam_handle = 0;
 	const uint32_t mod_res = XexGetModuleHandle("xam.xex", &xam_handle);
@@ -249,13 +309,19 @@ int main(void)
 		return 1;
 	}
 
-	xsdk_log_write("xefu_usb: launching %s (mount=%s, xbe=%s)", xefu_launch_path, game_mount, xbe_device_path);
+	xsdk_log_write("xefu_usb: launching %s (mount=%s, xbe=%s, proc=0x%08X)",
+		xefu_launch_path, game_mount, xbe_device_path, (unsigned)(uintptr_t)launch_proc);
 	fflush(NULL);
 	xsdk_log_close();
 
 	const XamLoaderLaunchTitleExFn launch_ex = (XamLoaderLaunchTitleExFn)launch_proc;
-	launch_ex(xefu_launch_path, game_mount, NULL, 0);
+	const NTSTATUS launch_st = launch_ex(xefu_launch_path, game_mount, NULL, 0);
 
-	for (;;)
-		(void)xsdk_thread_sleep(1000);
+	FILE *ef = fopen("game:/launch_err.txt", "w");
+	if (ef) {
+		fprintf(ef, "XamLoaderLaunchTitleEx returned 0x%08X\n", (unsigned)launch_st);
+		fflush(ef);
+		fclose(ef);
+	}
+	return 1;
 }

@@ -69,3 +69,16 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE
 ```
+
+---
+
+## Optional Runtime Compatibility Metadata (Not Bundled in This Repository)
+
+When running the GUI, XeFu-USB-Patcher can optionally download and locally cache compatibility metadata into `data/` (gitignored):
+
+- **ConsoleMods Wiki Compatibility List & Xenon Fusion Emulator Guide**  
+  - Source: <https://consolemods.org/wiki/Xbox_360:Original_Xbox_Games_Compatibility_List> and <https://consolemods.org/wiki/Xbox_360:Xenon_Fusion_Emulator>  
+  - License: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0)
+- **MobCat's Original Xbox Title ID Database & GitHub JSON Mirror (`portellam/xbox-and-xbox-360-title-data`)**  
+  - Source: <https://github.com/portellam/xbox-and-xbox-360-title-data>  
+  - Used only at runtime to populate the local compatibility cache (`data/`) and cross-reference `default.xbe` Title IDs.

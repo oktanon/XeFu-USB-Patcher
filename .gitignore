@@ -11,6 +11,7 @@ Compatibility/
 Juegos de Xbox original nativos en Xbox 360 (sin HddX).md
 .venv/
 build/
+data/
 dist/
 __pycache__/
 *.pyc

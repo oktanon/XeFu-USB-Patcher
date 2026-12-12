@@ -79,7 +79,7 @@ if ($NeedBuild) {
 
 # 4. Verify GUI & tool imports
 Write-Host "[4/4] Verifying GUI and patcher modules..." -ForegroundColor Yellow
-& $VenvPython -c "import customtkinter, PIL, cryptography; import sys; sys.path.insert(0, 'tools'); sys.path.insert(0, 'gui'); import xex_lib, patch_xefu, game_loader, build_usb_package, i18n; print('      Imports OK')"
+& $VenvPython -c "import customtkinter, PIL, cryptography; import sys; sys.path.insert(0, 'tools'); sys.path.insert(0, 'gui'); import xex_lib, patch_xefu, game_loader, build_usb_package, compat_db, i18n, compat_dialogs; print('      Imports OK')"
 
 if (Test-Path (Join-Path $Root "Hacked_Xefu_Pack\Compatibility")) {
     Write-Host "      XeFu pack auto-detected at Hacked_Xefu_Pack\Compatibility" -ForegroundColor Green

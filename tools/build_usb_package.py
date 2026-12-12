@@ -60,8 +60,11 @@ def list_available_xefu(xefu_source: Path) -> Dict[str, bool]:
         with resolve_xefu_dir(xefu_source) as compat:
             for p in patch_xefu.XEFU_PROFILES:
                 has_exe = (compat / p.filename).is_file()
-                has_title = (compat / p.source_xefutitle).is_file() or (compat / p.dest_xefutitle).is_file()
-                avail[p.filename] = has_exe and has_title
+                if not p.source_xefutitle:
+                    avail[p.filename] = has_exe
+                else:
+                    has_title = (compat / p.source_xefutitle).is_file() or (compat / p.dest_xefutitle).is_file()
+                    avail[p.filename] = has_exe and has_title
     except Exception:
         pass
     return avail
@@ -175,8 +178,11 @@ def build_package(
 
     check_cancel()
 
-    # Patch selected XeFu & copy its exact xefutitle + dash/ + Configs/
-    log(f"[4/5] Parcheando {profile.filename} y copiando {profile.source_xefutitle} -> {profile.dest_xefutitle}...")
+    # Patch selected XeFu & copy its exact xefutitle (if needed) + dash/ + Configs/
+    if profile.source_xefutitle:
+        log(f"[4/5] Parcheando {profile.filename} y copiando {profile.source_xefutitle} -> {profile.dest_xefutitle}...")
+    else:
+        log(f"[4/5] Parcheando {profile.filename} (build autocontenido sin xefutitle externo)...")
     with resolve_xefu_dir(xefu_source) as compat_src:
         src_xefu = compat_src / profile.filename
         if not src_xefu.is_file():
@@ -186,15 +192,19 @@ def build_package(
         )
         (compat_out / profile.filename).write_bytes(patched_bytes)
 
-        # Resolve source xefutitle (allow either source_xefutitle or dest_xefutitle in source pack)
-        src_title_dll = compat_src / profile.source_xefutitle
-        if not src_title_dll.is_file():
-            src_title_dll = compat_src / profile.dest_xefutitle
-        if not src_title_dll.is_file():
-            raise FileNotFoundError(
-                f"Falta {profile.source_xefutitle} (requerido por {profile.filename}) en {compat_src}"
-            )
-        shutil.copy2(src_title_dll, compat_out / profile.dest_xefutitle)
+        if profile.source_xefutitle:
+            # Resolve source xefutitle (allow either source_xefutitle or dest_xefutitle in source pack)
+            src_title_dll = compat_src / profile.source_xefutitle
+            if not src_title_dll.is_file():
+                src_title_dll = compat_src / profile.dest_xefutitle
+            if not src_title_dll.is_file():
+                raise FileNotFoundError(
+                    f"Falta {profile.source_xefutitle} (requerido por {profile.filename}) en {compat_src}"
+                )
+            shutil.copy2(src_title_dll, compat_out / profile.dest_xefutitle)
+            # Also mirror xefutitle into game/ so xboxkrnl finds the static DLL even if it resolves relative to szMountPath
+            game_out.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src_title_dll, game_out / profile.dest_xefutitle)
 
         for subdir in ("Configs", "dash"):
             src_sub = compat_src / subdir
@@ -229,9 +239,10 @@ def build_package(
         )
     (final_out / "default.xex").write_bytes(launcher_bytes)
 
+    ini_xefutitle = profile.dest_xefutitle if profile.dest_xefutitle else "none"
     ini_text = (
         f"xefu={profile.filename}\n"
-        f"xefutitle={profile.dest_xefutitle}\n"
+        f"xefutitle={ini_xefutitle}\n"
         f"xbe={detected_xbe_name}\n"
         f"skip_logo={1 if skip_logo else 0}\n"
         "region_flags=0\n"
@@ -245,7 +256,7 @@ def build_package(
     return {
         "output_path": final_out,
         "xefu": profile.filename,
-        "xefutitle": profile.dest_xefutitle,
+        "xefutitle": ini_xefutitle,
         "xbe_name": detected_xbe_name,
         "title_name": resolved_title,
         "title_id_hex": detected_xbe_info.title_id_hex if detected_xbe_info else "58454655",

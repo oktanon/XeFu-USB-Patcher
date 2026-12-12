@@ -7,7 +7,8 @@
 Incluye:
 1. Un lanzador clean-room para Xbox 360 (`assets/default.xex`, compilado desde [`launcher/main.c`](launcher/main.c) con **xsdk** bajo licencia MIT) que redirige `\??\X:`, `\??\Y:` y `\??\cache:` hacia tu carpeta USB y arranca XeFu mediante `XamLoaderLaunchTitleEx`.
 2. Un parcheador PowerPC dinámico ([`tools/patch_xefu.py`](tools/patch_xefu.py)) que anula la sobrescritura de rutas fijas hacia `HddX` y desactiva `XMountUtilityDrive` (evitando escrituras en crudo sobre `\Device\Harddisk0\partition0` offset `0x800`), reempaquetando un `XEX2` con cadenas SHA-1 verificadas.
-3. Una interfaz gráfica bilingüe (**Español / English**) en CustomTkinter ([`gui/app.py`](gui/app.py)) con extractor **XDVDFS** nativo en Python (`.iso` / `.xiso`), soporte `.zip` y carpetas descomprimidas, detección de USB en Windows, verificación de `Configs\` e inyección automática de Título y Title ID en `default.xex` para Aurora.
+   También hace que XeFu reactive al arrancar la protección de páginas del hipervisor (syscall 0 de freeboot, op 3). Las imágenes de xeBuild la dejan apagada y eso hace crashear a XeFu en su primera instrucción en modo usuario. DashLaunch solo la reactiva para XEX lanzados desde `HddX` (`\Device\Harddisk0\SystemPartition\Compatibility`). Queda activa hasta reiniciar, así que reiniciá la consola si algún homebrew anda mal después de jugar.
+3. Una interfaz gráfica bilingüe (**Español / English**) en CustomTkinter ([`gui/app.py`](gui/app.py)) con extractor **XDVDFS** nativo en Python (`.iso` / `.xiso`), soporte `.zip` y carpetas descomprimidas, detección de USB en Windows, verificación de `Configs\`, **indicador de compatibilidad ConsoleMods con recomendación automática de XeFu** (13 variantes soportadas) e inyección automática de Título y Title ID en `default.xex` para Aurora.
 
 ---
 
@@ -25,8 +26,8 @@ Podés colocar el pack de cualquiera de estas dos formas:
   ├── tools/                            (incluido)
   └── Hacked_Xefu_Pack/                 <-- AQUÍ va tu pack (ignorado por Git)
       └── Compatibility/
-          ├── config_loader_xefu7.xex   (o xefu7.xex, xefu7b.xex, xefu2019.xex, xefu2021a/b/c.xex)
-          ├── xefutitle7.xex            (y/o xefutitle7b.xex, xefutitle2019.xex, xefutitle2021.xex)
+          ├── config_loader_xefu7.xex   (y xefu.xex..xefu7b.xex, xefu2019.xex, xefu2021a/b/c.xex)
+          ├── xefutitle7.xex            (y xefutitle5/6/7b/2019/2021.xex)
           ├── Configs/                  (opcional: configs *.bin comunitarios para config_loader_xefu7)
           └── dash/                     (opcional: archivos del dash de Xbox original)
   ```
@@ -91,6 +92,17 @@ Usb0:\BC\<Nombre del Juego>\
 | `xefu7b.xex` | `xefutitle7b.xex` | Variante 7b de 2007. |
 | `xefu2019.xex` | `xefutitle.xex` | Build de Xbox One (2019), renombra `xefutitle2019.xex` automáticamente. |
 | `xefu2021a.xex` / `b` / `c` | `xefutitle.xex` | Builds de Xbox One / Series 2021, renombra `xefutitle2021.xex` automáticamente. |
+| `xefu6.xex` | `xefutitle6.xex` | Build de fines de 2006 para títulos antiguos que empeoraron en XeFu 7. |
+| `xefu5.xex` | `xefutitle5.xex` | Build de mediados de 2006 junto con `xefutitle5.xex`. |
+| `xefu.xex`, `xefu1_1.xex`, `xefu2.xex`, `xefu3.xex` | *(autocontenidos)* | Primeras versiones 2005–2006 (`xefutitle=none`). |
+
+---
+
+## Indicador de compatibilidad y asistente XeFu
+
+- **Semáforo por colores** (**Soporte oficial**, **Jugable**, **In-Game**, **Solo menús**, **Injugable**, **Sin probar**) emparejado automáticamente por Title ID (vía MobCat), nombre en `default.xbe` o nombre de archivo contra la [Lista de compatibilidad de ConsoleMods](https://consolemods.org/wiki/Xbox_360:Original_Xbox_Games_Compatibility_List).
+- **Autoselección de XeFu recomendado** entre las 13 variantes soportadas, junto con el botón **Ver más detalles** (matriz interactiva de los 13 XeFu, alternativas viables, `Known Issues`, `Tested By` y enlaces a [ConsoleMods: Lista](https://consolemods.org/wiki/Xbox_360:Original_Xbox_Games_Compatibility_List) y [Guía XeFu](https://consolemods.org/wiki/Xbox_360:Xenon_Fusion_Emulator)).
+- **Explorador de lista de compatibilidad**: buscador y filtro de los ~1.021 títulos, selección manual de coincidencia, actualización desde el mirror abierto en GitHub e importación de `.html` guardado desde ConsoleMods.
 
 ---
 

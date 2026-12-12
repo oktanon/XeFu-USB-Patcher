@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import struct
 import subprocess
@@ -13,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import build_usb_package  # noqa: E402
+import compat_db  # noqa: E402
 import game_loader  # noqa: E402
 import patch_xefu  # noqa: E402
 import xex_lib  # noqa: E402
@@ -113,7 +115,39 @@ def test_all_xefu_variants() -> None:
         xex = xex_lib.XexImage(raw)
         orig_img = xex.decompress_image()
         sites = patch_xefu.discover_patch_sites(xex, orig_img, force_mount_d=False)
-        assert len(sites) == 4
+        assert len(sites) >= 50, f"{prof.filename}: expected trampoline sites, got {len(sites)}"
+
+        # Trampoline must request freeboot SET_PROT_ON (syscall 0, r3='rbtr', r4=3) before anything else
+        tramp = [new_w for _, _, new_w, desc in sites if desc.startswith("tramp:")]
+        assert tramp[3:8] == [0x3C607262, 0x60637472, 0x38800003, 0x38000000, 0x44000002], (
+            f"{prof.filename}: memory-protection syscall missing from trampoline"
+        )
+
+        # Decode every lis+addi target inside the emitted trampoline to verify LaunchData & \??\ links
+        lis_hi: dict[int, int] = {}
+        decoded_vas: list[int] = []
+        for va, _, new_w, desc in sites:
+            if not desc.startswith("tramp:"):
+                continue
+            op = (new_w >> 26) & 0x3F
+            rd = (new_w >> 21) & 31
+            ra = (new_w >> 16) & 31
+            simm = new_w & 0xFFFF
+            if simm >= 0x8000:
+                simm -= 0x10000
+            if op == 15 and ra == 0:
+                lis_hi[rd] = (simm << 16) & 0xFFFFFFFF
+            elif op == 14 and ra in lis_hi and rd == ra:
+                decoded_vas.append((lis_hi[ra] + simm) & 0xFFFFFFFF)
+        assert len(decoded_vas) == 6, f"{prof.filename}: expected 6 address loads in trampoline, got {len(decoded_vas)}"
+        # Slots: target_X, link_X, target_Y, link_Y, target_cache, link_cache
+        assert decoded_vas[2] - decoded_vas[0] == 0x90 and decoded_vas[4] - decoded_vas[2] == 0x90
+        for link_va, expected_b in zip(
+            (decoded_vas[1], decoded_vas[3], decoded_vas[5]),
+            (b"\\??\\X:\x00", b"\\??\\Y:\x00", b"\\??\\cache:\x00"),
+        ):
+            off = link_va - xex.base_address
+            assert orig_img[off : off + len(expected_b)] == expected_b
 
         _, patched_img, out_xex = patch_xefu.apply_patches(raw, force_mount_d=False)
         out_path = out_dir / prof.filename
@@ -123,9 +157,24 @@ def test_all_xefu_variants() -> None:
         assert repacked_info["compression"] == xex_lib.COMPRESSION_BASIC
         assert repacked_info["encryption"] == xex_lib.ENCRYPTION_NONE
 
-        diffs = [i for i in range(len(orig_img)) if orig_img[i] != patched_img[i]]
-        expected_offsets = sorted(va - 0x82000000 + b for va, _, _, _ in sites for b in range(4))
-        assert diffs == expected_offsets, f"{prof.filename}: diff mismatch"
+        # Verify every optional header (except FileFormatInfo) matches original byte-for-byte
+        orig_spans = {k: blob for _, _, k, blob in xex_lib.extract_optional_header_spans(xex)}
+        rep_xex = xex_lib.XexImage(out_xex)
+        rep_spans = {k: blob for _, _, k, blob in xex_lib.extract_optional_header_spans(rep_xex)}
+        assert set(orig_spans.keys()) == set(rep_spans.keys()), f"{prof.filename}: optional header keys changed"
+        for k, orig_blob in orig_spans.items():
+            if k != xex_lib.HDR_FILE_FORMAT_INFO:
+                assert rep_spans[k] == orig_blob, f"{prof.filename}: optional header 0x{k:08X} corrupted"
+        if xex_lib.HDR_RESOURCE_INFO in orig_spans and b"xb1krnl\x00" in orig_spans[xex_lib.HDR_RESOURCE_INFO]:
+            assert b"xb1krnl\x00" in rep_spans[xex_lib.HDR_RESOURCE_INFO], f"{prof.filename}: missing xb1krnl resource"
+
+        diffs = {i for i in range(len(orig_img)) if orig_img[i] != patched_img[i]}
+        expected_offsets = {va - 0x82000000 + b for va, _, _, _ in sites for b in range(4)}
+        assert diffs.issubset(expected_offsets), f"{prof.filename}: unexpected bytes modified"
+        for va, _, new_w, _ in sites:
+            assert struct.unpack_from(">I", patched_img, va - 0x82000000)[0] == new_w, (
+                f"{prof.filename}: word mismatch at 0x{va:08X}"
+            )
 
         # Verify patch_xefu refuses already-patched binary
         res = subprocess.run(
@@ -235,32 +284,200 @@ def test_formats_and_packager() -> None:
     assert (out7b / "hddx" / "Compatibility" / "xefutitle7b.xex").is_file()
     assert (out7b / "net_log.txt").read_text(encoding="utf-8").strip() == "192.168.1.50 7370"
     assert "skip_logo=1" in (out7b / "xefu_usb.ini").read_text(encoding="utf-8")
-    print("[PASS] XBE + XISO + Redump ISO + ZIP + ZIP-ISO + xefu2021a/xefu7b packaging round-trip")
+
+    # 6. Older self-contained XeFu (xefu.xex -> xefutitle=none) and xefu5.xex (xefutitle5.xex)
+    res_xefu1 = build_usb_package.build_package(
+        xefu_source=compat,
+        output_dir=work / "out_xefu1",
+        launcher_path=launcher,
+        game_source=xiso_path,
+        xefu_name="xefu.xex",
+        create_subfolder=False,
+    )
+    out1 = Path(str(res_xefu1["output_path"]))
+    assert (out1 / "hddx" / "Compatibility" / "xefu.xex").is_file()
+    assert not list((out1 / "hddx" / "Compatibility").glob("xefutitle*.xex"))
+    assert "xefutitle=none" in (out1 / "xefu_usb.ini").read_text(encoding="utf-8")
+
+    res_xefu5 = build_usb_package.build_package(
+        xefu_source=compat,
+        output_dir=work / "out_xefu5",
+        launcher_path=launcher,
+        game_source=xiso_path,
+        xefu_name="xefu5.xex",
+        create_subfolder=False,
+    )
+    out5 = Path(str(res_xefu5["output_path"]))
+    assert (out5 / "hddx" / "Compatibility" / "xefu5.xex").is_file()
+    assert (out5 / "hddx" / "Compatibility" / "xefutitle5.xex").is_file()
+    print("[PASS] XBE + XISO + Redump ISO + ZIP + ZIP-ISO + xefu1/5/7b/2021a packaging round-trip")
+
+
+def _write_synthetic_compat_data(data_dir: Path) -> Path:
+    data_dir.mkdir(parents=True, exist_ok=True)
+    entries = [
+        {
+            "Name": "The Simpsons: Hit & Run",
+            "1": "untested",
+            "1_1": "untested",
+            "2": "untested",
+            "3": "untested",
+            "5": "untested",
+            "6": "untested",
+            "7": "Officially supported",
+            "7b": "in-game",
+            "19": "playable",
+            "21a": "unplayable",
+            "21b": "untested",
+            "21c": "playable",
+            "Tested By": "TesterA",
+            "Known Issues": "Minor shadow glitch in 480p.",
+        },
+        {
+            "Name": "Kung Fu Chaos",
+            "1": "untested",
+            "1_1": "untested",
+            "2": "untested",
+            "3": "untested",
+            "5": "untested",
+            "6": "playable",
+            "7": "unplayable",
+            "7b": "untested",
+            "19": "playable",
+            "21a": "playable",
+            "21b": "playable",
+            "21c": "playable",
+            "Tested By": "TesterB",
+            "Known Issues": "Fixed on 2019/2021 builds.",
+        },
+        {
+            "Name": "Broken Title",
+            "1": "unplayable",
+            "1_1": "untested",
+            "2": "untested",
+            "3": "untested",
+            "5": "untested",
+            "6": "untested",
+            "7": "Menus",
+            "7b": "untested",
+            "19": "untested",
+            "21a": "untested",
+            "21b": "untested",
+            "21c": "unplayable",
+            "Tested By": "TesterC",
+            "Known Issues": "Freezes after press start.",
+        },
+    ]
+    (data_dir / "consolemods_compat.json").write_text(json.dumps(entries), encoding="utf-8")
+    mobcat = [
+        {
+            "Title_ID": "56550010",
+            "Full_Name": "The Simpsons: Hit & Run",
+            "Title_Name": "Simpsons Hit & Run",
+            "AKA": "",
+            "Region": "(1) USA",
+        }
+    ]
+    (data_dir / "mobcat_titleids.json").write_text(json.dumps(mobcat), encoding="utf-8")
+    return data_dir
+
+
+def test_compat_db() -> None:
+    work = ROOT / "build" / "test_out" / "compat"
+    if work.exists():
+        shutil.rmtree(work)
+    _write_synthetic_compat_data(work)
+
+    db = compat_db.CompatDatabase(work)
+    assert db.load_from_cache()
+    assert len(db.entries) == 3
+
+    # Match via MobCat Title ID
+    m = db.match_game(title_id_hex="56550010", xbe_title="Unknown Name", source_name="game.iso")
+    assert m.entry is not None and m.entry.name == "The Simpsons: Hit & Run"
+    assert m.method == "title_id" and m.confidence >= 0.98
+
+    rec = db.recommend_xefu(m.entry, available_xefu=None, has_community_config=True)
+    assert rec.recommended_filename == "config_loader_xefu7.xex"
+    assert rec.overall_status == "official"
+    assert any(fn == "xefu2021c.xex" and st == "playable" for fn, st, _ in rec.alternatives)
+
+    # Recommendation switches away from unplayable XeFu 7 to xefu2021c when 7 is unplayable
+    m2 = db.match_game(xbe_title="Kung Fu Chaos")
+    assert m2.entry is not None
+    rec2 = db.recommend_xefu(m2.entry)
+    assert rec2.recommended_filename == "xefu2021c.xex"
+    assert rec2.recommended_status == "playable"
+
+    # Search & filter
+    assert len(db.search(query="simpsons")) == 1
+    assert len(db.search(status_filter="menus")) == 1
+
+    # HTML importer
+    sample_html = """
+    <table class="wikitable">
+      <tr><th>Name</th><th>1</th><th>5</th><th>7</th><th>21c</th><th>Tested By</th><th>Known Issues</th></tr>
+      <tr><td>Halo 2</td><td style="background:#2563eb">Official</td><td>untested</td><td>Officially supported</td><td>playable</td><td>User1</td><td>None</td></tr>
+      <tr><td>Jet Set Radio Future</td><td>untested</td><td style="background:#00ff00"></td><td>in-game</td><td>unplayable</td><td>User2</td><td>Slowdown in 99th Street</td></tr>
+    </table>
+    """
+    html_file = work / "wiki.html"
+    html_file.write_text(sample_html, encoding="utf-8")
+    imported = db.import_consolemods_html(html_file)
+    assert imported == 2
+    halo = db.match_game(xbe_title="Halo 2")
+    assert halo.entry is not None and halo.entry.status_for_profile("xefu.xex") == "official"
+    jsrf = db.match_game(xbe_title="Jet Set Radio Future")
+    assert jsrf.entry is not None and jsrf.entry.status_for_profile("xefu5.xex") == "playable"
+    print("[PASS] compat_db matching, Title ID lookup, recommender, HTML importer, and search")
 
 
 def test_gui_smoke() -> None:
     sys.path.insert(0, str(ROOT / "gui"))
     import app as gui_app  # noqa: E402
 
+    compat_dir = _write_synthetic_compat_data(ROOT / "build" / "test_out" / "gui_compat")
     orig_settings_path = gui_app.SETTINGS_PATH
     gui_app.SETTINGS_PATH = ROOT / "build" / "test_out" / "test_settings.json"
     try:
-        win = gui_app.XefuUsbApp()
+        win = gui_app.XefuUsbApp(compat_data_dir=compat_dir, auto_sync_db=False)
         win._set_language("en")
         win.update_idletasks()
         assert win.build_btn.cget("text") == "Build Xbox 360 Package"
+        assert len(patch_xefu.XEFU_PROFILES) == 13
+
+        # Load synthetic Simpsons XISO and verify compatibility indicator + auto recommendation
+        xiso_path = ROOT / "build" / "test_out" / "formats" / "shar.xiso"
+        win._set_and_inspect_game(xiso_path)
+        win.update_idletasks()
+        assert win.current_compat_match is not None and win.current_compat_match.entry is not None
+        assert win.selected_xefu_filename == "config_loader_xefu7.xex"
+        assert "Officially Supported" in win.compat_pill.cget("text")
+
+        # Open Details & Browser dialogs briefly
+        details = win._open_compat_details()
+        details.update_idletasks()
+        details.destroy()
+
+        browser = win._open_compat_browser(initial_query="Simpsons")
+        browser.update_idletasks()
+        assert len(browser._filtered) == 1
+        browser.destroy()
+
         win._set_language("es")
         win.update_idletasks()
         assert win.build_btn.cget("text") == "Armar paquete para Xbox 360"
+        assert "Soporte oficial" in win.compat_pill.cget("text")
         win.destroy()
     finally:
         gui_app.SETTINGS_PATH = orig_settings_path
-    print("[PASS] CustomTkinter bilingual (EN/ES) GUI instantiation smoke test")
+    print("[PASS] CustomTkinter bilingual (EN/ES) GUI + compatibility indicator & modals smoke test")
 
 
 if __name__ == "__main__":
     test_all_xefu_variants()
     test_aurora_customization()
     test_formats_and_packager()
+    test_compat_db()
     test_gui_smoke()
     print("ALL TESTS PASSED")

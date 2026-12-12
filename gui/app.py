@@ -22,6 +22,8 @@ for _p in (TOOLS_DIR, GUI_DIR):
         sys.path.insert(0, str(_p))
 
 import build_usb_package  # noqa: E402
+import compat_db  # noqa: E402
+import compat_dialogs  # noqa: E402
 import game_loader  # noqa: E402
 import i18n  # noqa: E402
 import patch_xefu  # noqa: E402
@@ -47,7 +49,11 @@ def detect_default_xefu_pack() -> str:
 
 
 class XefuUsbApp(ctk.CTk):
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        compat_data_dir: Optional[Path] = None,
+        auto_sync_db: bool = True,
+    ) -> None:
         super().__init__()
 
         self.settings = self._load_settings()
@@ -58,8 +64,8 @@ class XefuUsbApp(ctk.CTk):
         ctk.set_appearance_mode(str(self.settings.get("appearance_mode", "dark")))
         ctk.set_default_color_theme("blue")
 
-        self.geometry("880x780")
-        self.minsize(780, 680)
+        self.geometry("900x820")
+        self.minsize(800, 700)
 
         self.cancel_event = threading.Event()
         self.worker_thread: Optional[threading.Thread] = None
@@ -73,12 +79,30 @@ class XefuUsbApp(ctk.CTk):
         if self.selected_xefu_filename not in patch_xefu.PROFILE_BY_NAME:
             self.selected_xefu_filename = "config_loader_xefu7.xex"
 
+        self.compat_db = compat_db.CompatDatabase(compat_data_dir)
+        self.compat_db_syncing = False
+        self.compat_db_sync_failed = False
+        self.current_compat_match: Optional[compat_db.CompatMatch] = None
+        self.current_compat_rec: Optional[compat_db.XefuRecommendation] = None
+        self.manual_compat_override = False
+        self.current_matching_configs: List[str] = []
+        self._available_xefu_cache: Dict[str, bool] = {}
+        self._xefu_display_to_filename: Dict[str, str] = {}
+        self._details_win: Optional[compat_dialogs.CompatDetailsDialog] = None
+        self._browser_win: Optional[compat_dialogs.CompatBrowserDialog] = None
+
+        db_loaded = self.compat_db.load_from_cache()
+
         self._build_ui()
         self._apply_language()
         self._refresh_usb_drives()
         self._update_xefu_availability()
+        self._render_compat_banner()
         self._update_preview_path()
         self.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        if not db_loaded and auto_sync_db:
+            self._sync_compat_db_async()
 
     def _tr(self, key: str, **kwargs: object) -> str:
         text = i18n.TRANSLATIONS[self.lang].get(key, key)
@@ -146,6 +170,15 @@ class XefuUsbApp(ctk.CTk):
         controls = ctk.CTkFrame(header, fg_color="transparent")
         controls.grid(row=0, column=1, rowspan=2, sticky="e", padx=(10, 0))
 
+        self.compat_list_btn = ctk.CTkButton(
+            controls,
+            text="",
+            width=155,
+            height=28,
+            command=lambda: self._open_compat_browser(),
+        )
+        self.compat_list_btn.pack(side="left", padx=(0, 12))
+
         self.lang_seg = ctk.CTkSegmentedButton(
             controls,
             values=["EN", "ES"],
@@ -201,8 +234,55 @@ class XefuUsbApp(ctk.CTk):
         self.config_badge_lbl = ctk.CTkLabel(c1, text="", font=ctk.CTkFont(size=12, weight="bold"), anchor="w")
         self.config_badge_lbl.grid(row=4, column=0, columnspan=3, sticky="w", padx=14, pady=(0, 4))
 
+        # Compatibility status & recommended XeFu panel
+        self.compat_frame = ctk.CTkFrame(c1, border_width=1, corner_radius=8)
+        self.compat_frame.grid(row=5, column=0, columnspan=3, sticky="ew", padx=14, pady=(4, 6))
+        self.compat_frame.grid_columnconfigure(1, weight=1)
+
+        self.compat_pill = ctk.CTkLabel(
+            self.compat_frame,
+            text=" -- ",
+            fg_color=("#6b7280", "#374151"),
+            text_color="#ffffff",
+            corner_radius=6,
+            font=ctk.CTkFont(size=11, weight="bold"),
+            padx=8,
+            pady=2,
+        )
+        self.compat_pill.grid(row=0, column=0, padx=(10, 8), pady=(8, 2), sticky="w")
+
+        self.compat_rec_lbl = ctk.CTkLabel(
+            self.compat_frame,
+            text="",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            anchor="w",
+            wraplength=470,
+            justify="left",
+        )
+        self.compat_rec_lbl.grid(row=0, column=1, sticky="ew", padx=(0, 8), pady=(8, 2))
+
+        self.compat_action_btn = ctk.CTkButton(
+            self.compat_frame,
+            text="",
+            width=140,
+            height=26,
+            command=self._on_compat_action,
+        )
+        self.compat_action_btn.grid(row=0, column=2, padx=(4, 10), pady=(8, 2), sticky="e")
+
+        self.compat_alts_lbl = ctk.CTkLabel(
+            self.compat_frame,
+            text="",
+            font=ctk.CTkFont(size=11),
+            text_color=("gray35", "gray72"),
+            anchor="w",
+            wraplength=760,
+            justify="left",
+        )
+        self.compat_alts_lbl.grid(row=1, column=0, columnspan=3, sticky="w", padx=10, pady=(0, 8))
+
         name_row = ctk.CTkFrame(c1, fg_color="transparent")
-        name_row.grid(row=5, column=0, columnspan=3, sticky="ew", padx=14, pady=(2, 12))
+        name_row.grid(row=6, column=0, columnspan=3, sticky="ew", padx=14, pady=(2, 12))
         name_row.grid_columnconfigure(1, weight=1)
         self.aurora_name_lbl = ctk.CTkLabel(name_row, text="")
         self.aurora_name_lbl.grid(row=0, column=0, padx=(0, 8))
@@ -245,10 +325,15 @@ class XefuUsbApp(ctk.CTk):
         self.xefu_desc_lbl = ctk.CTkLabel(
             c2, text="", font=ctk.CTkFont(size=12), text_color=("gray35", "gray70"), anchor="w", wraplength=780
         )
-        self.xefu_desc_lbl.grid(row=3, column=0, columnspan=3, sticky="w", padx=14, pady=(0, 6))
+        self.xefu_desc_lbl.grid(row=3, column=0, columnspan=3, sticky="w", padx=14, pady=(0, 2))
+
+        self.xefu_sel_compat_lbl = ctk.CTkLabel(
+            c2, text="", font=ctk.CTkFont(size=12, weight="bold"), anchor="w", wraplength=780
+        )
+        self.xefu_sel_compat_lbl.grid(row=4, column=0, columnspan=3, sticky="w", padx=14, pady=(0, 6))
 
         cfg_row = ctk.CTkFrame(c2, fg_color="transparent")
-        cfg_row.grid(row=4, column=0, columnspan=3, sticky="ew", padx=14, pady=(0, 12))
+        cfg_row.grid(row=5, column=0, columnspan=3, sticky="ew", padx=14, pady=(0, 12))
         cfg_row.grid_columnconfigure(1, weight=1)
         self.custom_cfg_lbl = ctk.CTkLabel(cfg_row, text="")
         self.custom_cfg_lbl.grid(row=0, column=0, padx=(0, 8))
@@ -400,6 +485,7 @@ class XefuUsbApp(ctk.CTk):
         self.title(self._tr("window_title"))
         self.title_lbl.configure(text=self._tr("header_title"))
         self.sub_lbl.configure(text=self._tr("header_subtitle"))
+        self.compat_list_btn.configure(text=self._tr("btn_compat_list"))
         self.theme_switch.configure(text=self._tr("dark_mode"))
 
         self.c1_title_lbl.configure(text=self._tr("c1_title"))
@@ -419,11 +505,7 @@ class XefuUsbApp(ctk.CTk):
         self.custom_cfg_entry.configure(placeholder_text=self._tr("custom_cfg_ph"))
         self.pick_cfg_btn.configure(text=self._tr("btn_pick_cfg"))
 
-        # Sync XeFu dropdown options while preserving selected filename
-        xefu_labels = [p.get_label(self.lang) for p in patch_xefu.XEFU_PROFILES]
-        cur_prof = patch_xefu.PROFILE_BY_NAME[self.selected_xefu_filename]
-        self.xefu_menu.configure(values=xefu_labels)
-        self.xefu_choice_var.set(cur_prof.get_label(self.lang))
+        self._refresh_xefu_dropdown_options()
 
         self.c3_title_lbl.configure(text=self._tr("c3_title"))
         self.usb_lbl.configure(text=self._tr("usb_lbl"))
@@ -458,6 +540,7 @@ class XefuUsbApp(ctk.CTk):
 
         self._render_game_metadata()
         self._update_xefu_availability()
+        self._render_compat_banner()
         self._update_preview_path()
 
     def _toggle_theme(self) -> None:
@@ -488,41 +571,123 @@ class XefuUsbApp(ctk.CTk):
 
     def _on_xefu_changed(self) -> None:
         lbl = self.xefu_choice_var.get()
-        for p in patch_xefu.XEFU_PROFILES:
-            if lbl in (p.label, p.label_en, p.filename):
-                self.selected_xefu_filename = p.filename
-                break
+        if lbl in self._xefu_display_to_filename:
+            self.selected_xefu_filename = self._xefu_display_to_filename[lbl]
+        else:
+            for p in patch_xefu.XEFU_PROFILES:
+                if lbl in (p.label, p.label_en, p.filename):
+                    self.selected_xefu_filename = p.filename
+                    break
         self._update_xefu_availability()
+        self._render_compat_banner()
         self._save_settings()
+
+    def _refresh_xefu_dropdown_options(self) -> None:
+        entry = self.current_compat_match.entry if self.current_compat_match else None
+        rec = self.current_compat_rec
+        rec_fn = rec.recommended_filename if rec else ""
+        has_pack_info = bool(self._available_xefu_cache and any(self._available_xefu_cache.values()))
+
+        labels: List[str] = []
+        self._xefu_display_to_filename = {}
+        selected_label = ""
+
+        for p in patch_xefu.XEFU_PROFILES:
+            if entry is not None:
+                st = entry.status_for_profile(p.filename)
+                st_short = compat_db.get_status_meta(st).get_short(self.lang)
+                star = "★ " if p.filename == rec_fn else ""
+                miss = ""
+                if has_pack_info and not self._available_xefu_cache.get(p.filename, False):
+                    miss = f" ({self._tr('details_missing_pack')})"
+                lbl = f"{star}{p.filename} — [{st_short}]{miss}"
+            else:
+                lbl = p.get_label(self.lang)
+            labels.append(lbl)
+            self._xefu_display_to_filename[lbl] = p.filename
+            if p.filename == self.selected_xefu_filename:
+                selected_label = lbl
+
+        self.xefu_menu.configure(values=labels)
+        if selected_label:
+            self.xefu_choice_var.set(selected_label)
 
     def _update_xefu_availability(self) -> None:
         prof = patch_xefu.PROFILE_BY_NAME[self.selected_xefu_filename]
         pack_str = self.xefu_pack_var.get().strip()
         avail_txt = ""
         if pack_str and Path(pack_str).exists():
-            avail = build_usb_package.list_available_xefu(Path(pack_str))
-            if avail.get(prof.filename, False):
+            self._available_xefu_cache = build_usb_package.list_available_xefu(Path(pack_str))
+            if self._available_xefu_cache.get(prof.filename, False):
                 avail_txt = self._tr("xefu_avail_ok")
             else:
-                avail_txt = self._tr("xefu_avail_missing", fn=prof.filename, title=prof.source_xefutitle)
-        self.xefu_desc_lbl.configure(
-            text=self._tr(
+                avail_txt = self._tr(
+                    "xefu_avail_missing",
+                    fn=prof.filename,
+                    title=prof.source_xefutitle or prof.filename,
+                )
+        else:
+            self._available_xefu_cache = {}
+
+        if prof.source_xefutitle:
+            desc_text = self._tr(
                 "xefu_desc_fmt",
                 desc=prof.get_description(self.lang),
                 src=prof.source_xefutitle,
                 dst=prof.dest_xefutitle,
                 avail=avail_txt,
             )
-        )
+        else:
+            desc_text = self._tr(
+                "xefu_self_contained",
+                desc=prof.get_description(self.lang),
+                avail=avail_txt,
+            )
+        self.xefu_desc_lbl.configure(text=desc_text)
+
+        entry = self.current_compat_match.entry if self.current_compat_match else None
+        if entry is not None:
+            st = entry.status_for_profile(prof.filename)
+            meta = compat_db.get_status_meta(st)
+            st_lbl = meta.get_label(self.lang)
+            rec = self.current_compat_rec
+            if (
+                st in ("unplayable", "menus")
+                and rec is not None
+                and rec.recommended_filename != prof.filename
+                and compat_db.get_status_meta(rec.recommended_status).rank > meta.rank
+            ):
+                self.xefu_sel_compat_lbl.configure(
+                    text=self._tr("xefu_sel_warn", xefu=prof.filename, status=st_lbl, rec=rec.recommended_filename),
+                    text_color=("#b91c1c", "#f87171"),
+                )
+            else:
+                color_map = {
+                    "official": ("#1d4ed8", "#60a5fa"),
+                    "playable": ("#15803d", "#4ade80"),
+                    "ingame": ("#b45309", "#fbbf24"),
+                    "menus": ("#c2410c", "#fb923c"),
+                    "unplayable": ("#b91c1c", "#f87171"),
+                    "untested": ("gray35", "gray70"),
+                }
+                self.xefu_sel_compat_lbl.configure(
+                    text=self._tr("xefu_sel_status", xefu=prof.filename, status=st_lbl),
+                    text_color=color_map.get(st, ("gray35", "gray70")),
+                )
+        else:
+            self.xefu_sel_compat_lbl.configure(text="")
+
         self._refresh_config_badge()
 
     def _refresh_config_badge(self) -> None:
         info = self.current_game_info
         pack_str = self.xefu_pack_var.get().strip()
         if not info or not info.xbe_info or not pack_str or not Path(pack_str).exists():
+            self.current_matching_configs = []
             self.config_badge_lbl.configure(text="")
             return
         matches = game_loader.find_matching_configs(Path(pack_str), info.xbe_info.title_id_hex)
+        self.current_matching_configs = matches
         if matches:
             self.config_badge_lbl.configure(
                 text=self._tr("cfg_found", names=", ".join(matches[:3])),
@@ -533,6 +698,254 @@ class XefuUsbApp(ctk.CTk):
                 text=self._tr("cfg_none", tid=info.xbe_info.title_id_hex),
                 text_color=("gray35", "gray70"),
             )
+
+    # --- Compatibility Matching, Sync, & Dialogs ---
+
+    def _default_search_query(self) -> str:
+        info = self.current_game_info
+        if not info:
+            return ""
+        if info.xbe_info and info.xbe_info.title_name:
+            return info.xbe_info.title_name
+        return info.source_path.stem
+
+    def _sync_compat_db_async(self, silent: bool = True) -> None:
+        if self.compat_db_syncing:
+            return
+        self.compat_db_syncing = True
+        self.compat_db_sync_failed = False
+        self._render_compat_banner()
+
+        def worker() -> None:
+            try:
+                self.compat_db.download_from_mirror()
+                err = None
+            except Exception as exc:
+                err = str(exc)
+            try:
+                if self.winfo_exists():
+                    self.after(0, lambda e=err: self._on_compat_db_synced(e, silent))
+            except Exception:
+                pass
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_compat_db_synced(self, err: Optional[str], silent: bool) -> None:
+        self.compat_db_syncing = False
+        self.compat_db_sync_failed = err is not None and not self.compat_db.is_loaded
+        if err and not silent:
+            messagebox.showerror(self._tr("dlg_browser_title"), self._tr("browser_update_err", err=err))
+        self._refresh_compatibility(auto_select=True)
+
+    def _refresh_compatibility(self, auto_select: bool = False) -> None:
+        pack_str = self.xefu_pack_var.get().strip()
+        if pack_str and Path(pack_str).exists():
+            self._available_xefu_cache = build_usb_package.list_available_xefu(Path(pack_str))
+        else:
+            self._available_xefu_cache = {}
+        self._refresh_config_badge()
+
+        info = self.current_game_info
+        if info is None:
+            self.current_compat_match = None
+            self.current_compat_rec = None
+        else:
+            if not self.manual_compat_override:
+                tid_hex = info.xbe_info.title_id_hex if info.xbe_info else None
+                xbe_title = info.xbe_info.title_name if info.xbe_info else None
+                self.current_compat_match = self.compat_db.match_game(
+                    title_id_hex=tid_hex,
+                    xbe_title=xbe_title,
+                    source_name=info.source_path.stem,
+                )
+            entry = self.current_compat_match.entry if self.current_compat_match else None
+            if entry is not None:
+                rec = self.compat_db.recommend_xefu(
+                    entry,
+                    available_xefu=self._available_xefu_cache,
+                    has_community_config=bool(self.current_matching_configs),
+                )
+                self.current_compat_rec = rec
+                if auto_select and rec.is_available_in_pack:
+                    self.selected_xefu_filename = rec.recommended_filename
+                    self._save_settings()
+            else:
+                self.current_compat_rec = None
+
+        self._refresh_xefu_dropdown_options()
+        self._update_xefu_availability()
+        self._render_compat_banner()
+
+    def _render_compat_banner(self) -> None:
+        if self.compat_db_syncing and not self.compat_db.is_loaded:
+            meta = compat_db.get_status_meta("untested")
+            self.compat_frame.configure(border_color=("gray65", "gray35"))
+            self.compat_pill.configure(text=" SYNC ", fg_color=meta.bg, text_color=meta.fg)
+            self.compat_rec_lbl.configure(text=self._tr("compat_syncing"))
+            self.compat_alts_lbl.configure(text="")
+            self.compat_action_btn.configure(text=self._tr("btn_compat_list"), state="normal")
+            return
+
+        if not self.compat_db.is_loaded:
+            meta = compat_db.get_status_meta("unknown")
+            self.compat_frame.configure(border_color=("gray65", "gray35"))
+            self.compat_pill.configure(text=" DB ", fg_color=meta.bg, text_color=meta.fg)
+            self.compat_rec_lbl.configure(text=self._tr("compat_db_missing"))
+            self.compat_alts_lbl.configure(text="")
+            self.compat_action_btn.configure(text=self._tr("btn_sync_now"), state="normal")
+            return
+
+        info = self.current_game_info
+        if info is None:
+            meta = compat_db.get_status_meta("unknown")
+            self.compat_frame.configure(border_color=("gray65", "gray35"))
+            self.compat_pill.configure(text=f" {len(self.compat_db.entries)} ", fg_color=meta.bg, text_color=meta.fg)
+            self.compat_rec_lbl.configure(text=self._tr("compat_no_game"))
+            self.compat_alts_lbl.configure(text="")
+            self.compat_action_btn.configure(text=self._tr("btn_compat_list"), state="normal")
+            return
+
+        match = self.current_compat_match
+        rec = self.current_compat_rec
+        if not match or match.entry is None or rec is None:
+            meta = compat_db.get_status_meta("unknown")
+            self.compat_frame.configure(border_color=("gray60", "gray40"))
+            self.compat_pill.configure(text=f" {meta.get_label(self.lang)} ", fg_color=meta.bg, text_color=meta.fg)
+            if info.format_kind == "zip_iso":
+                msg = self._tr("compat_zip_iso_hint", name=info.source_path.stem)
+            else:
+                msg = self._tr("compat_not_found")
+            self.compat_rec_lbl.configure(text=msg)
+            self.compat_alts_lbl.configure(text="")
+            self.compat_action_btn.configure(text=self._tr("btn_search_match"), state="normal")
+            return
+
+        entry = match.entry
+        meta = compat_db.get_status_meta(rec.overall_status)
+        self.compat_frame.configure(border_color=meta.bg)
+        self.compat_pill.configure(text=f" {meta.get_label(self.lang)} ", fg_color=meta.bg, text_color=meta.fg)
+
+        if not rec.is_available_in_pack:
+            rec_text = self._tr("compat_rec_missing", xefu=rec.recommended_filename)
+        elif self.selected_xefu_filename == rec.recommended_filename:
+            rec_text = self._tr("compat_rec_auto", xefu=rec.recommended_filename)
+        else:
+            rec_text = self._tr("compat_rec_manual", xefu=rec.recommended_filename, cur=self.selected_xefu_filename)
+        self.compat_rec_lbl.configure(text=f"{entry.name} — {rec_text}")
+
+        parts: List[str] = []
+        if rec.alternatives:
+            alts_str = ", ".join(
+                f"{fn} [{compat_db.get_status_meta(st).get_short(self.lang)}]"
+                for fn, st, _ in rec.alternatives[:4]
+            )
+            parts.append(self._tr("compat_alts", alts=alts_str))
+        else:
+            parts.append(self._tr("compat_no_alts"))
+
+        if entry.known_issues:
+            snippet = entry.known_issues.replace("\n", " ")
+            if len(snippet) > 130:
+                snippet = snippet[:127] + "..."
+            parts.append(self._tr("compat_issues_preview", issues=snippet))
+        else:
+            parts.append(self._tr("compat_no_issues"))
+
+        self.compat_alts_lbl.configure(text=" | ".join(parts))
+        self.compat_action_btn.configure(text=self._tr("btn_more_details"), state="normal")
+
+    def _on_compat_action(self) -> None:
+        if not self.compat_db.is_loaded:
+            self._sync_compat_db_async(silent=False)
+            return
+        if self.current_game_info is None or not self.current_compat_match or self.current_compat_match.entry is None:
+            self._open_compat_browser(initial_query=self._default_search_query())
+            return
+        self._open_compat_details()
+
+    def _select_xefu_programmatic(self, filename: str) -> None:
+        if filename not in patch_xefu.PROFILE_BY_NAME:
+            return
+        self.selected_xefu_filename = filename
+        self._refresh_xefu_dropdown_options()
+        self._update_xefu_availability()
+        self._render_compat_banner()
+        self._save_settings()
+
+    def _pick_manual_compat_entry(self, entry: compat_db.CompatEntry) -> None:
+        self.manual_compat_override = True
+        self.current_compat_match = compat_db.CompatMatch(
+            entry=entry,
+            confidence=1.0,
+            method="manual",
+            matched_via=entry.name,
+            candidates=[],
+        )
+        self._refresh_compatibility(auto_select=True)
+
+    def _open_compat_details(self, entry_override: Optional[compat_db.CompatEntry] = None) -> compat_dialogs.CompatDetailsDialog:
+        if self._details_win is not None and self._details_win.winfo_exists():
+            self._details_win.destroy()
+
+        if entry_override is not None:
+            entry: Optional[compat_db.CompatEntry] = entry_override
+            match: Optional[compat_db.CompatMatch] = compat_db.CompatMatch(
+                entry=entry_override,
+                confidence=1.0,
+                method="manual",
+                matched_via=entry_override.name,
+                candidates=[],
+            )
+            rec: Optional[compat_db.XefuRecommendation] = self.compat_db.recommend_xefu(
+                entry_override,
+                available_xefu=self._available_xefu_cache,
+                has_community_config=False,
+            )
+        else:
+            entry = self.current_compat_match.entry if self.current_compat_match else None
+            match = self.current_compat_match
+            rec = self.current_compat_rec
+
+        tid_hex = (
+            self.current_game_info.xbe_info.title_id_hex
+            if (self.current_game_info and self.current_game_info.xbe_info and entry_override is None)
+            else ""
+        )
+        cfgs = self.current_matching_configs if entry_override is None else []
+
+        dlg = compat_dialogs.CompatDetailsDialog(
+            self,
+            entry=entry,
+            match=match,
+            recommendation=rec,
+            available_xefu=self._available_xefu_cache,
+            current_xefu=self.selected_xefu_filename,
+            matching_configs=cfgs,
+            title_id_hex=tid_hex,
+            on_select_xefu=self._select_xefu_programmatic,
+            on_change_match=lambda: self._open_compat_browser(initial_query=self._default_search_query()),
+        )
+        self._details_win = dlg
+        return dlg
+
+    def _open_compat_browser(self, initial_query: str = "") -> compat_dialogs.CompatBrowserDialog:
+        if self._browser_win is not None and self._browser_win.winfo_exists():
+            self._browser_win.destroy()
+
+        dlg = compat_dialogs.CompatBrowserDialog(
+            self,
+            db=self.compat_db,
+            has_loaded_game=self.current_game_info is not None,
+            initial_query=initial_query,
+            on_pick_entry_for_game=self._pick_manual_compat_entry,
+            on_open_details=lambda e: self._open_compat_details(entry_override=e),
+            on_db_updated=lambda: (
+                setattr(self, "manual_compat_override", False),
+                self._refresh_compatibility(auto_select=False),
+            ),
+        )
+        self._browser_win = dlg
+        return dlg
 
     def _refresh_usb_drives(self) -> None:
         self.usb_drives = game_loader.list_windows_usb_drives()
@@ -625,6 +1038,7 @@ class XefuUsbApp(ctk.CTk):
 
     def _set_and_inspect_game(self, path: Path) -> None:
         self.game_path_var.set(str(path))
+        self.manual_compat_override = False
         try:
             info = game_loader.inspect_game_source(path)
             self.current_game_info = info
@@ -638,13 +1052,14 @@ class XefuUsbApp(ctk.CTk):
             self.current_game_info = None
             self.current_game_error = str(exc)
         self._render_game_metadata()
+        self._refresh_compatibility(auto_select=True)
         self._update_preview_path()
 
     def _pick_xefu_folder(self) -> None:
         path = filedialog.askdirectory(title=self._tr("dlg_pick_xefu_folder"))
         if path:
             self.xefu_pack_var.set(path)
-            self._update_xefu_availability()
+            self._refresh_compatibility(auto_select=False)
             self._save_settings()
 
     def _pick_xefu_zip(self) -> None:
@@ -654,7 +1069,7 @@ class XefuUsbApp(ctk.CTk):
         )
         if path:
             self.xefu_pack_var.set(path)
-            self._update_xefu_availability()
+            self._refresh_compatibility(auto_select=False)
             self._save_settings()
 
     def _pick_custom_cfg(self) -> None:

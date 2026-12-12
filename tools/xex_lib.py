@@ -516,7 +516,7 @@ class XexImage:
                 kind = (val >> 24) & 0xFF
                 ordinal = val & 0xFFFF
                 entries.append((va, kind, ordinal))
-            result[lib] = entries
+            result.setdefault(lib, []).extend(entries)
             pos += rec_sz
         return result
 
@@ -587,41 +587,29 @@ def repack_basic_xex(orig_xex_bytes: bytes, patched_image: bytes) -> bytes:
     header = bytearray(orig_xex_bytes[: xex.pe_offset])
     old_ffi_off = xex.ffi_off
     old_ffi_sz = struct.unpack_from(">I", header, old_ffi_off)[0]
-    old_ffi_aligned = align_up(old_ffi_sz, 8)
-    new_ffi_aligned = align_up(len(new_ffi), 8)
 
-    if new_ffi_aligned <= old_ffi_aligned:
-        # Fast path: fits in-place without shifting any offsets or pe_offset
-        header[old_ffi_off : old_ffi_off + old_ffi_aligned] = new_ffi + bytes(old_ffi_aligned - len(new_ffi))
+    if len(new_ffi) <= old_ffi_sz:
+        # Fast path: fits inside existing FileFormatInfo slot without touching adjacent headers
+        header[old_ffi_off : old_ffi_off + old_ffi_sz] = new_ffi + bytes(old_ffi_sz - len(new_ffi))
     else:
-        # Rebuild optional header data region cleanly, preserving order and keeping ImportLibraries last
-        data_start = align_up(xex.security_offset + xex.sec_size, 8)
-        # Collect block-valued optional headers (key & 0xFF == 0xFF, plus fixed-size >4B headers)
-        # Note: in XEX2, keys with (key & 0xFF) == 0xFF store size in first u32;
-        # keys with (key & 0xFF) != 0 and != 0xFF store (key & 0xFF) * 4 bytes (or inline if == 1/0? No, >1 word).
-        # Let's determine exact slices of every non-inline optional header by sorting their offsets!
+        # Rebuild optional header data region starting at exact end of security_info (4-byte aligned in XEX2)
+        data_start = xex.security_offset + xex.sec_size
         offset_keys = []
         for k in xex.opt_order:
             low = k & 0xFF
             v = xex.opt_headers[k]
             if low == 0xFF or low > 1 or k in (HDR_EXECUTION_INFO, HDR_TLS_INFO, HDR_GAME_RATINGS, HDR_LAN_KEY):
-                # Some headers like 0x00020104 (low=4 -> 16B), 0x00040006 (low=6 -> 24B),
-                # 0x00040310 (low=0x10 -> 64B), 0x00040404 (low=4 -> 16B), 0x00e10402 (low=2 -> 8B)
-                # Inline headers are low in (0, 1) (e.g., 0x00010100, 0x00010201, 0x00020200, 0x00030000).
-                if v >= data_start and v < xex.pe_offset:
+                if data_start <= v < xex.pe_offset:
                     offset_keys.append((v, k))
         offset_keys.sort()
 
         blobs: Dict[int, bytes] = {}
-        for idx, (off, k) in enumerate(offset_keys):
+        for _, (off, k) in enumerate(offset_keys):
             if k == HDR_FILE_FORMAT_INFO:
                 blobs[k] = new_ffi
             else:
                 low = k & 0xFF
-                if low == 0xFF:
-                    sz = struct.unpack_from(">I", header, off)[0]
-                else:
-                    sz = low * 4
+                sz = struct.unpack_from(">I", header, off)[0] if low == 0xFF else (low * 4)
                 blobs[k] = bytes(header[off : off + sz])
 
         # Place everything except ImportLibraries starting at data_start, and ImportLibraries at the aligned end
@@ -633,7 +621,7 @@ def repack_basic_xex(orig_xex_bytes: bytes, patched_image: bytes) -> bytes:
             new_offsets[k] = data_start + len(body)
             b = blobs[k]
             body.extend(b)
-            body.extend(bytes(align_up(len(b), 8) - len(b)))
+            body.extend(bytes(align_up(len(b), 4) - len(b)))
 
         new_pe_off = align_up(data_start + len(body) + len(imp_blob), HEADER_ALIGN_BYTES)
         new_header = bytearray(new_pe_off)
@@ -667,9 +655,36 @@ def repack_basic_xex(orig_xex_bytes: bytes, patched_image: bytes) -> bytes:
     return bytes(header) + image_data
 
 
+def extract_optional_header_spans(xex: XexImage) -> List[Tuple[int, int, int, bytes]]:
+    """Return sorted list of (offset, size, key, raw_bytes) for all non-inline optional headers."""
+    sec_end = xex.security_offset + xex.sec_size
+    spans: List[Tuple[int, int, int, bytes]] = []
+    for k in xex.opt_order:
+        low = k & 0xFF
+        v = xex.opt_headers[k]
+        if low == 0xFF or low > 1 or k in (HDR_EXECUTION_INFO, HDR_TLS_INFO, HDR_GAME_RATINGS, HDR_LAN_KEY):
+            if v < sec_end or v >= xex.pe_offset:
+                raise ValueError(f"Optional header 0x{k:08X} offset 0x{v:X} outside [0x{sec_end:X}, 0x{xex.pe_offset:X})")
+            sz = struct.unpack_from(">I", xex.raw, v)[0] if low == 0xFF else (low * 4)
+            if v + sz > xex.pe_offset:
+                raise ValueError(f"Optional header 0x{k:08X} span 0x{v:X}+0x{sz:X} exceeds pe_offset 0x{xex.pe_offset:X}")
+            spans.append((v, sz, k, xex.raw[v : v + sz]))
+    spans.sort(key=lambda s: s[0])
+    for i in range(1, len(spans)):
+        prev_off, prev_sz, prev_k, _ = spans[i - 1]
+        cur_off, _, cur_k, _ = spans[i]
+        if prev_off + prev_sz > cur_off:
+            raise ValueError(
+                f"Overlapping optional headers: 0x{prev_k:08X} (0x{prev_off:X}+0x{prev_sz:X}) > "
+                f"0x{cur_k:08X} (0x{cur_off:X})"
+            )
+    return spans
+
+
 def verify_xex(xex_bytes: bytes, expected_image: Optional[bytes] = None) -> Dict[str, object]:
-    """Verify XEX2 structure, decompression, page SHA-1 chain, section digest, and header digest."""
+    """Verify XEX2 structure, optional headers, decompression, page SHA-1 chain, section digest, and header digest."""
     xex = XexImage(xex_bytes)
+    extract_optional_header_spans(xex)
     img = xex.decompress_image()
     if expected_image is not None and img != expected_image:
         raise ValueError("Decompressed image does not match expected_image")

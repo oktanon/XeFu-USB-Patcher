@@ -23,6 +23,7 @@ class XefuProfile:
     description_en: str
     source_xefutitle: str
     dest_xefutitle: str
+    compat_key: str = ""
     supports_configs: bool = False
 
     def get_label(self, lang: str = "en") -> str:
@@ -41,6 +42,7 @@ XEFU_PROFILES: List[XefuProfile] = [
         description_en="XeFu 7 with community Configs\\*.bin loader (best compatibility).",
         source_xefutitle="xefutitle7.xex",
         dest_xefutitle="xefutitle7.xex",
+        compat_key="7",
         supports_configs=True,
     ),
     XefuProfile(
@@ -51,6 +53,7 @@ XEFU_PROFILES: List[XefuProfile] = [
         description_en="Classic Xbox 360 XeFu 7 build.",
         source_xefutitle="xefutitle7.xex",
         dest_xefutitle="xefutitle7.xex",
+        compat_key="7",
     ),
     XefuProfile(
         filename="xefu7b.xex",
@@ -60,33 +63,7 @@ XEFU_PROFILES: List[XefuProfile] = [
         description_en="7b variant for specific 2007 titles.",
         source_xefutitle="xefutitle7b.xex",
         dest_xefutitle="xefutitle7b.xex",
-    ),
-    XefuProfile(
-        filename="xefu2019.xex",
-        label="xefu2019.xex (Xbox One 2019)",
-        description="Build de Xbox One (2019); requiere xefutitle2019.xex -> xefutitle.xex.",
-        label_en="xefu2019.xex (Xbox One 2019)",
-        description_en="Xbox One (2019) build; uses xefutitle2019.xex -> xefutitle.xex.",
-        source_xefutitle="xefutitle2019.xex",
-        dest_xefutitle="xefutitle.xex",
-    ),
-    XefuProfile(
-        filename="xefu2021a.xex",
-        label="xefu2021a.xex (Xbox One/Series 2021a)",
-        description="Build de 2021 (a); útil para juegos que fallan en XeFu 7.",
-        label_en="xefu2021a.xex (Xbox One/Series 2021a)",
-        description_en="2021 (a) build; useful for games that fail on XeFu 7.",
-        source_xefutitle="xefutitle2021.xex",
-        dest_xefutitle="xefutitle.xex",
-    ),
-    XefuProfile(
-        filename="xefu2021b.xex",
-        label="xefu2021b.xex (Xbox One/Series 2021b)",
-        description="Build de 2021 (b); incluye mejoras de render/audio.",
-        label_en="xefu2021b.xex (Xbox One/Series 2021b)",
-        description_en="2021 (b) build; includes render/audio improvements.",
-        source_xefutitle="xefutitle2021.xex",
-        dest_xefutitle="xefutitle.xex",
+        compat_key="7b",
     ),
     XefuProfile(
         filename="xefu2021c.xex",
@@ -96,10 +73,105 @@ XEFU_PROFILES: List[XefuProfile] = [
         description_en="2021 (c) build; newest compatibility build in the pack.",
         source_xefutitle="xefutitle2021.xex",
         dest_xefutitle="xefutitle.xex",
+        compat_key="21c",
+    ),
+    XefuProfile(
+        filename="xefu2021b.xex",
+        label="xefu2021b.xex (Xbox One/Series 2021b)",
+        description="Build de 2021 (b); incluye mejoras de render/audio.",
+        label_en="xefu2021b.xex (Xbox One/Series 2021b)",
+        description_en="2021 (b) build; includes render/audio improvements.",
+        source_xefutitle="xefutitle2021.xex",
+        dest_xefutitle="xefutitle.xex",
+        compat_key="21b",
+    ),
+    XefuProfile(
+        filename="xefu2021a.xex",
+        label="xefu2021a.xex (Xbox One/Series 2021a)",
+        description="Build de 2021 (a); útil para juegos que fallan en XeFu 7.",
+        label_en="xefu2021a.xex (Xbox One/Series 2021a)",
+        description_en="2021 (a) build; useful for games that fail on XeFu 7.",
+        source_xefutitle="xefutitle2021.xex",
+        dest_xefutitle="xefutitle.xex",
+        compat_key="21a",
+    ),
+    XefuProfile(
+        filename="xefu2019.xex",
+        label="xefu2019.xex (Xbox One 2019)",
+        description="Build de Xbox One (2019); requiere xefutitle2019.xex -> xefutitle.xex.",
+        label_en="xefu2019.xex (Xbox One 2019)",
+        description_en="Xbox One (2019) build; uses xefutitle2019.xex -> xefutitle.xex.",
+        source_xefutitle="xefutitle2019.xex",
+        dest_xefutitle="xefutitle.xex",
+        compat_key="19",
+    ),
+    XefuProfile(
+        filename="xefu6.xex",
+        label="xefu6.xex (XeFu 6 — 2006)",
+        description="Build de finales de 2006; útil para títulos antiguos sin soporte posterior.",
+        label_en="xefu6.xex (XeFu 6 — 2006)",
+        description_en="Late-2006 build; useful for older titles broken in later builds.",
+        source_xefutitle="xefutitle6.xex",
+        dest_xefutitle="xefutitle6.xex",
+        compat_key="6",
+    ),
+    XefuProfile(
+        filename="xefu5.xex",
+        label="xefu5.xex (XeFu 5 — 2006)",
+        description="Build de mediados de 2006 con xefutitle5.xex.",
+        label_en="xefu5.xex (XeFu 5 — 2006)",
+        description_en="Mid-2006 build paired with xefutitle5.xex.",
+        source_xefutitle="xefutitle5.xex",
+        dest_xefutitle="xefutitle5.xex",
+        compat_key="5",
+    ),
+    XefuProfile(
+        filename="xefu3.xex",
+        label="xefu3.xex (XeFu 3 — 2006)",
+        description="Build inicial de 2006 autocontenido (no usa xefutitle externo).",
+        label_en="xefu3.xex (XeFu 3 — 2006)",
+        description_en="Early-2006 self-contained build (no external xefutitle).",
+        source_xefutitle="",
+        dest_xefutitle="",
+        compat_key="3",
+    ),
+    XefuProfile(
+        filename="xefu2.xex",
+        label="xefu2.xex (XeFu 2 — 2005/2006)",
+        description="Build temprano autocontenido (no usa xefutitle externo).",
+        label_en="xefu2.xex (XeFu 2 — 2005/2006)",
+        description_en="Early self-contained build (no external xefutitle).",
+        source_xefutitle="",
+        dest_xefutitle="",
+        compat_key="2",
+    ),
+    XefuProfile(
+        filename="xefu1_1.xex",
+        label="xefu1_1.xex (XeFu 1.1 — 2005)",
+        description="Revisión 1.1 autocontenida (no usa xefutitle externo).",
+        label_en="xefu1_1.xex (XeFu 1.1 — 2005)",
+        description_en="Self-contained 1.1 revision (no external xefutitle).",
+        source_xefutitle="",
+        dest_xefutitle="",
+        compat_key="1_1",
+    ),
+    XefuProfile(
+        filename="xefu.xex",
+        label="xefu.xex (XeFu 1 — Lanzamiento 2005)",
+        description="Primera versión oficial de 2005, autocontenida (sin xefutitle externo).",
+        label_en="xefu.xex (XeFu 1 — 2005 launch)",
+        description_en="Original 2005 launch build, self-contained (no external xefutitle).",
+        source_xefutitle="",
+        dest_xefutitle="",
+        compat_key="1",
     ),
 ]
 
 PROFILE_BY_NAME: Dict[str, XefuProfile] = {p.filename: p for p in XEFU_PROFILES}
+PROFILES_BY_COMPAT_KEY: Dict[str, List[XefuProfile]] = {}
+for _p in XEFU_PROFILES:
+    if _p.compat_key:
+        PROFILES_BY_COMPAT_KEY.setdefault(_p.compat_key, []).append(_p)
 
 # Keep CORE_PATCHES constant for backwards-compatibility / reference
 CORE_PATCHES: List[Tuple[int, int, int, str]] = [
@@ -107,6 +179,20 @@ CORE_PATCHES: List[Tuple[int, int, int, str]] = [
     (0x82107B14, 0x48049E29, 0x60000000, "nop  (skip ObCreateSymbolicLink Y: -> Partition1\\Compatibility)"),
     (0x820C2870, 0x7D8802A6, 0x38600000, "li r3, 0 (stub XMountUtilityDrive: skip partition0 @ 0x800 & Cache%)"),
     (0x820C2874, 0x48002985, 0x4E800020, "blr      (return 0 from XMountUtilityDrive)"),
+]
+
+
+# xeBuild's hypervisor patches strip the low 3 bits (page protection) of every PTE, so XeFu's user-mode pages
+# (PTE ...193, pp=11) become pp=00 = no user access and the first KeEnterUserMode fetch dies with 0xC0000005.
+# DashLaunch only turns protection back on for paths under \\Device\\Harddisk0\\SystemPartition\\Compatibility
+# (dll/hooks/loadPrep.c), which a USB launch never matches, so XeFu requests it itself through the same freeboot
+# syscall: HvxGetVersions(0x72627472 'rbtr', 3 = SET_PROT_ON). Hypervisors without that backdoor ignore the key.
+MEMPROTECT_ON_WORDS: List[Tuple[int, str]] = [
+    (0x3C607262, "lis r3, 0x7262 (freeboot syscall key 'rbtr')"),
+    (0x60637472, "ori r3, r3, 0x7472"),
+    (0x38800003, "li r4, 3 (SET_PROT_ON)"),
+    (0x38000000, "li r0, 0 (HvxGetVersions)"),
+    (0x44000002, "sc (honor page protections, required by KeEnterUserMode)"),
 ]
 
 
@@ -149,6 +235,36 @@ def _bl_target(va: int, word: int) -> int | None:
     return (va + li) & 0xFFFFFFFF
 
 
+def _ppc_lis(rd: int, hi16: int) -> int:
+    return (15 << 26) | ((rd & 31) << 21) | (hi16 & 0xFFFF)
+
+
+def _ppc_addi(rd: int, ra: int, lo16: int) -> int:
+    return (14 << 26) | ((rd & 31) << 21) | ((ra & 31) << 16) | (lo16 & 0xFFFF)
+
+
+def _ppc_load_addr(rd: int, va: int) -> List[int]:
+    lo = va & 0xFFFF
+    hi = ((va >> 16) + (1 if (lo & 0x8000) else 0)) & 0xFFFF
+    return [_ppc_lis(rd, hi), _ppc_addi(rd, rd, lo)]
+
+
+def _ppc_branch(from_va: int, to_va: int, link: bool = False) -> int:
+    delta = (to_va - from_va) & 0xFFFFFFFF
+    if delta & 0x80000000:
+        delta -= 0x100000000
+    if not (-0x02000000 <= delta < 0x02000000) or (delta & 3):
+        raise ValueError(f"PPC branch target out of range: 0x{from_va:08X} -> 0x{to_va:08X}")
+    return (18 << 26) | (delta & 0x03FFFFFC) | (1 if link else 0)
+
+
+def _ppc_beq(from_va: int, to_va: int) -> int:
+    delta = to_va - from_va
+    if not (-0x8000 <= delta < 0x8000) or (delta & 3):
+        raise ValueError(f"PPC beq target out of range: 0x{from_va:08X} -> 0x{to_va:08X}")
+    return (16 << 26) | (12 << 21) | (2 << 16) | (delta & 0xFFFC)
+
+
 def discover_patch_sites(
     xex: xex_lib.XexImage, img: bytes, force_mount_d: bool = False
 ) -> List[Tuple[int, int, int, str]]:
@@ -164,16 +280,25 @@ def discover_patch_sites(
 
     imps = xex.parse_imports(img)
     ob_thunks = [va for va, kind, ord_num in imps.get("xboxkrnl.exe", []) if ord_num == 0x103 and kind == 1]
-    if not ob_thunks:
-        raise ValueError("Binary does not import ObCreateSymbolicLink thunk (not a supported XeFu)")
+    ob_del_thunks = [va for va, kind, ord_num in imps.get("xboxkrnl.exe", []) if ord_num == 0x104 and kind == 1]
+    rtl_init_thunks = [va for va, kind, ord_num in imps.get("xboxkrnl.exe", []) if ord_num == 0x12C and kind == 1]
+    get_ld_thunks = [va for va, kind, ord_num in imps.get("xam.xex", []) if ord_num == 0x1A8 and kind == 1]
+    if not ob_thunks or not ob_del_thunks or not rtl_init_thunks or not get_ld_thunks:
+        raise ValueError("Binary missing required ObCreateSymbolicLink/ObDeleteSymbolicLink/RtlInitAnsiString/GetLaunchData imports")
     ob_link_va = ob_thunks[0]
+    ob_del_va = ob_del_thunks[0]
+    rtl_init_va = rtl_init_thunks[0]
+    get_ld_va = get_ld_thunks[0]
 
     off_sys = img.find(b"\\Device\\Harddisk0\\SystemPartition\\Compatibility\x00")
     off_p1 = img.find(b"\\Device\\Harddisk0\\Partition1\\Compatibility\x00")
     off_p0 = img.find(b"\\Device\\Harddisk0\\partition0\x00")
     off_d = img.find(b"\\??\\d:\x00")
-    if min(off_sys, off_p1, off_p0, off_d) < 0:
-        raise ValueError("Missing expected Compatibility/partition0/d: strings (not a supported XeFu)")
+    off_link_x = img.find(b"\\??\\X:\x00")
+    off_link_y = img.find(b"\\??\\Y:\x00")
+    off_link_c = img.find(b"\\??\\cache:\x00")
+    if min(off_sys, off_p1, off_p0, off_d, off_link_x, off_link_y, off_link_c) < 0:
+        raise ValueError("Missing expected Compatibility/partition0/d:/X:/Y:/cache: strings (not a supported XeFu)")
 
     s_sys = base + off_sys
     s_p1 = base + off_p1
@@ -183,6 +308,9 @@ def discover_patch_sites(
         raise ValueError("Could not locate ANSI_STRING struct for partition0")
     p0_ansi = base + p0_ptr_off - 4
     s_d = base + off_d
+    s_link_x = base + off_link_x
+    s_link_y = base + off_link_y
+    s_link_c = base + off_link_c
 
     refs = _find_addi_refs(img, base, tsec["va"], tsec["vsize"], [s_sys, s_p1, p0_ansi, s_d])
     if len(refs[s_sys]) != 1 or len(refs[s_p1]) != 1 or len(refs[p0_ansi]) < 2 or not refs[s_d]:
@@ -210,6 +338,44 @@ def discover_patch_sites(
             "(already patched or unsupported XeFu)"
         )
 
+    # Locate LaunchData static buffer passed to XamLoaderGetLaunchData (xam.xex!0x1A8) just before \??\d: ref
+    d_va = refs[s_d][0]
+    ld_buf_va: int | None = None
+    lis_track: Dict[int, int] = {}
+    for va in range(d_va - 0x120, d_va, 4):
+        w = read_u32(va)
+        op = (w >> 26) & 0x3F
+        if op == 15 and ((w >> 16) & 31) == 0:
+            simm = w & 0xFFFF
+            if simm >= 0x8000:
+                simm -= 0x10000
+            lis_track[(w >> 21) & 31] = (simm << 16) & 0xFFFFFFFF
+        elif op == 14:
+            ra = (w >> 16) & 31
+            simm = w & 0xFFFF
+            if simm >= 0x8000:
+                simm -= 0x10000
+            if ra in lis_track:
+                lis_track[(w >> 21) & 31] = (lis_track[ra] + simm) & 0xFFFFFFFF
+        elif _bl_target(va, w) == get_ld_va:
+            ld_buf_va = lis_track.get(30) or lis_track.get(3)
+            break
+    if ld_buf_va is None:
+        raise ValueError(f"Could not locate g_LaunchData buffer before 0x{d_va:08X}")
+
+    # Locate bl right after ObCreateSymbolicLink(\??\d:, ...) to insert the USB symlink trampoline
+    hook_bl_va: int | None = None
+    hook_tgt_va: int | None = None
+    for va in range(d_va, d_va + 0x90, 4):
+        w = read_u32(va)
+        if _bl_target(va, w) == ob_link_va:
+            hook_bl_va = va + 4
+            hook_orig = read_u32(hook_bl_va)
+            hook_tgt_va = _bl_target(hook_bl_va, hook_orig)
+            break
+    if hook_bl_va is None or hook_tgt_va is None:
+        raise ValueError(f"Could not locate post-d: branch-and-link site after 0x{d_va:08X}")
+
     # Locate XMountUtilityDrive prologue (mflr r12; bl __savegprlr_*) before the 2nd partition0 reference
     p0_ref2 = refs[p0_ansi][1]
     xmud = None
@@ -226,12 +392,83 @@ def discover_patch_sites(
             "(already patched or unsupported XeFu)"
         )
 
+    # Guard against already-patched binaries even if XMountUtilityDrive stubbed separately
+    tramp_va = xmud + 8
+    if _bl_target(hook_bl_va, hook_orig) == tramp_va:
+        raise ValueError(f"Binary appears already patched (0x{hook_bl_va:08X} already targets trampoline)")
+
     patches: List[Tuple[int, int, int, str]] = [
         (x_bl, x_word, 0x60000000, "nop  (skip ObCreateSymbolicLink X: -> SystemPartition\\Compatibility)"),
         (y_bl, y_word, 0x60000000, "nop  (skip ObCreateSymbolicLink Y: -> Partition1\\Compatibility)"),
         (xmud, xmud_w0, 0x38600000, "li r3, 0 (stub XMountUtilityDrive: skip partition0 @ 0x800 & Cache%)"),
         (xmud + 4, xmud_w1, 0x4E800020, "blr      (return 0 from XMountUtilityDrive)"),
     ]
+
+    # Build USB symlink trampoline inside dead body of XMountUtilityDrive (re-links X:, Y:, cache: from LaunchData)
+    tramp_words: List[Tuple[int, str]] = [
+        (0x7C0802A6, "mflr r0"),
+        (0x9421FF90, "stwu r1, -0x70(r1)"),
+        (0x90010068, "stw r0, 0x68(r1)"),
+    ]
+    tramp_words.extend(MEMPROTECT_ON_WORDS)
+
+    link_specs = [
+        ("X:", s_link_x, ld_buf_va + 0x040),
+        ("Y:", s_link_y, ld_buf_va + 0x0D0),
+        ("cache:", s_link_c, ld_buf_va + 0x160),
+    ]
+    for label, link_va, target_va in link_specs:
+        for w in _ppc_load_addr(4, target_va):
+            tramp_words.append((w, f"load target ptr for {label} (0x{target_va:08X})"))
+        tramp_words.append((0x88040000, f"lbz r0, 0(r4) [{label} check]"))
+        tramp_words.append((0x28000000, "cmplwi cr0, r0, 0"))
+        beq_idx = len(tramp_words)
+        tramp_words.append((0, f"beq skip_{label}"))
+
+        tramp_words.append((0x38610058, "addi r3, r1, 0x58 (target ANSI_STRING)"))
+        cur_va = tramp_va + len(tramp_words) * 4
+        tramp_words.append((_ppc_branch(cur_va, rtl_init_va, link=True), "bl RtlInitAnsiString(target)"))
+
+        for w in _ppc_load_addr(4, link_va):
+            tramp_words.append((w, f"load link str {label} (0x{link_va:08X})"))
+        tramp_words.append((0x38610050, "addi r3, r1, 0x50 (link ANSI_STRING)"))
+        cur_va = tramp_va + len(tramp_words) * 4
+        tramp_words.append((_ppc_branch(cur_va, rtl_init_va, link=True), "bl RtlInitAnsiString(link)"))
+
+        tramp_words.append((0x38610050, "addi r3, r1, 0x50"))
+        cur_va = tramp_va + len(tramp_words) * 4
+        tramp_words.append((_ppc_branch(cur_va, ob_del_va, link=True), f"bl ObDeleteSymbolicLink({label})"))
+
+        tramp_words.append((0x38610050, "addi r3, r1, 0x50"))
+        tramp_words.append((0x38810058, "addi r4, r1, 0x58"))
+        cur_va = tramp_va + len(tramp_words) * 4
+        tramp_words.append((_ppc_branch(cur_va, ob_link_va, link=True), f"bl ObCreateSymbolicLink({label})"))
+
+        skip_va = tramp_va + len(tramp_words) * 4
+        beq_va = tramp_va + beq_idx * 4
+        tramp_words[beq_idx] = (_ppc_beq(beq_va, skip_va), f"beq cr0, 0x{skip_va:08X} (skip {label} if empty)")
+
+    tramp_words.append((0x80010068, "lwz r0, 0x68(r1)"))
+    tramp_words.append((0x7C0803A6, "mtlr r0"))
+    tramp_words.append((0x38210070, "addi r1, r1, 0x70"))
+    end_b_va = tramp_va + len(tramp_words) * 4
+    tramp_words.append((_ppc_branch(end_b_va, hook_tgt_va, link=False), f"b 0x{hook_tgt_va:08X} (continue boot)"))
+
+    if len(tramp_words) * 4 > 0x200:
+        raise ValueError(f"Trampoline size {len(tramp_words) * 4}B exceeds XMountUtilityDrive body budget")
+
+    for i, (new_word, desc) in enumerate(tramp_words):
+        va = tramp_va + i * 4
+        patches.append((va, read_u32(va), new_word, f"tramp: {desc}"))
+
+    patches.append(
+        (
+            hook_bl_va,
+            hook_orig,
+            _ppc_branch(hook_bl_va, tramp_va, link=True),
+            f"bl 0x{tramp_va:08X} (re-link X:, Y:, cache: from LaunchData before 0x{hook_tgt_va:08X})",
+        )
+    )
 
     if force_mount_d:
         d_beq = refs[s_d][0] - 0x0C

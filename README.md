@@ -7,7 +7,8 @@
 It combines:
 1. A clean-room Xbox 360 launcher (`assets/default.xex`, built from [`launcher/main.c`](launcher/main.c) with MIT-licensed **xsdk**) that redirects `\??\X:`, `\??\Y:`, and `\??\cache:` to your USB folder and boots XeFu with `XamLoaderLaunchTitleEx`.
 2. A dynamic PowerPC binary patcher ([`tools/patch_xefu.py`](tools/patch_xefu.py)) that removes `HddX` symbolic-link overwrites and stubs `XMountUtilityDrive` (avoiding raw `\Device\Harddisk0\partition0` offset `0x800` writes), then repacks a valid SHA-1 verified `XEX2`.
-3. A bilingual (**English / Español**) CustomTkinter desktop GUI ([`gui/app.py`](gui/app.py)) with built-in **XDVDFS** (`.iso` / `.xiso`), **`.zip`**, and **unpacked folder** extraction, Windows USB drive detection, community `Configs\` matching, and Aurora Title Name / Title ID injection.
+   It also makes XeFu turn hypervisor page protection back on at startup (freeboot syscall 0, op 3). xeBuild images run with it off, which makes XeFu crash on its first user-mode instruction. DashLaunch only re-enables it for XEXs launched from `HddX` (`\Device\Harddisk0\SystemPartition\Compatibility`). Protection then stays on until you reboot, so reboot the console if some homebrew misbehaves after playing.
+3. A bilingual (**English / Español**) CustomTkinter desktop GUI ([`gui/app.py`](gui/app.py)) with built-in **XDVDFS** (`.iso` / `.xiso`), **`.zip`**, and **unpacked folder** extraction, Windows USB drive detection, community `Configs\` matching, **ConsoleMods compatibility indicator & auto-recommended XeFu** (across all 13 XeFu variants), and Aurora Title Name / Title ID injection.
 
 ---
 
@@ -25,8 +26,8 @@ You can place your compatibility pack in **either** of these ways:
   ├── tools/                            (included)
   └── Hacked_Xefu_Pack/                 <-- YOU create/place this folder (gitignored)
       └── Compatibility/
-          ├── config_loader_xefu7.xex   (or xefu7.xex, xefu7b.xex, xefu2019.xex, xefu2021a/b/c.xex)
-          ├── xefutitle7.xex            (and/or xefutitle7b.xex, xefutitle2019.xex, xefutitle2021.xex)
+          ├── config_loader_xefu7.xex   (and xefu.xex..xefu7b.xex, xefu2019.xex, xefu2021a/b/c.xex)
+          ├── xefutitle7.xex            (and xefutitle5/6/7b/2019/2021.xex)
           ├── Configs/                  (optional community *.bin configs for config_loader_xefu7)
           └── dash/                     (optional Original Xbox dash files)
   ```
@@ -91,6 +92,17 @@ Usb0:\BC\<Game Name>\
 | `xefu7b.xex` | `xefutitle7b.xex` | 2007 7b variant. |
 | `xefu2019.xex` | `xefutitle.xex` | Xbox One (2019) build (`xefutitle2019.xex` renamed automatically). |
 | `xefu2021a.xex` / `b` / `c` | `xefutitle.xex` | Xbox One / Series 2021 builds (`xefutitle2021.xex` renamed automatically). |
+| `xefu6.xex` | `xefutitle6.xex` | Late-2006 build for older titles that regressed in XeFu 7. |
+| `xefu5.xex` | `xefutitle5.xex` | Mid-2006 build paired with `xefutitle5.xex`. |
+| `xefu.xex`, `xefu1_1.xex`, `xefu2.xex`, `xefu3.xex` | *(self-contained)* | Early 2005–2006 builds (`xefutitle=none`). |
+
+---
+
+## Compatibility Indicator & XeFu Advisor
+
+- **Color-coded rating** (**Official**, **Playable**, **In-Game**, **Menus**, **Unplayable**, **Untested**) matched automatically by `default.xbe` Title ID (via MobCat's DB), XBE Title Name, or filename against the [ConsoleMods Compatibility List](https://consolemods.org/wiki/Xbox_360:Original_Xbox_Games_Compatibility_List).
+- **Automatic XeFu recommendation** across all 13 XeFu variants, plus a **More details** matrix showing status per XeFu, viable alternatives, `Known Issues`, `Tested By`, and direct links to ConsoleMods ([Compatibility List](https://consolemods.org/wiki/Xbox_360:Original_Xbox_Games_Compatibility_List) and [Xenon Fusion Emulator](https://consolemods.org/wiki/Xbox_360:Xenon_Fusion_Emulator)).
+- **Compatibility List browser**: search/filter all ~1,021 titles, manually link a match, update the local cache from the open GitHub mirror, or import an `.html` page saved directly from ConsoleMods.
 
 ---
 
@@ -123,10 +135,11 @@ Or run `setup.bat -RebuildLauncher` on a machine with WSL + `xsdk`.
 
 ## Project Structure & Documentation
 
-- [`gui/app.py`](gui/app.py) & [`gui/i18n.py`](gui/i18n.py) — Bilingual CustomTkinter desktop interface (`EN` / `ES`)
+- [`gui/app.py`](gui/app.py), [`gui/compat_dialogs.py`](gui/compat_dialogs.py) & [`gui/i18n.py`](gui/i18n.py) — Bilingual CustomTkinter desktop interface (`EN` / `ES`)
 - [`launcher/main.c`](launcher/main.c) & [`launcher/CMakeLists.txt`](launcher/CMakeLists.txt) — Native `xsdk` launcher
 - [`tools/xex_lib.py`](tools/xex_lib.py) — Pure-Python XEX2 parser, LZX/Basic decompressor, repacker, Aurora XDBF/TitleID injector, SHA-1 verifier
-- [`tools/patch_xefu.py`](tools/patch_xefu.py) — Signature-based multi-XeFu PowerPC binary patcher
+- [`tools/patch_xefu.py`](tools/patch_xefu.py) — Signature-based multi-XeFu PowerPC binary patcher (all 13 builds)
+- [`tools/compat_db.py`](tools/compat_db.py) — ConsoleMods compatibility DB cache, HTML importer, Title ID matcher, XeFu recommender
 - [`tools/game_loader.py`](tools/game_loader.py) — XBE parser, XDVDFS (`.iso`/`.xiso`) extractor, `.zip` extractor, Windows USB detector
 - [`tools/build_usb_package.py`](tools/build_usb_package.py) — End-to-end USB package builder
 - [`tools/test_patcher.py`](tools/test_patcher.py) — Automated test suite
