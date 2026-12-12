@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Pure-Python Original Xbox game loader: XBE metadata, XDVDFS (.iso/.xiso), .zip, and unpacked folders."""
+"""Pure-Python Original Xbox game loader: XBE metadata, XDVDFS (.iso/.xiso), .zip, .7z, and unpacked folders."""
 
 from __future__ import annotations
 
 import ctypes
+import lzma
 import os
 import re
 import shutil
@@ -11,9 +12,10 @@ import struct
 import tempfile
 import threading
 import zipfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 SECTOR_SIZE = 2048
 XDVDFS_MAGIC = b"MICROSOFT*XBOX*MEDIA"
@@ -52,7 +54,7 @@ class XdvdfsEntry:
 @dataclass
 class GameSourceInfo:
     source_path: Path
-    format_kind: str  # "folder", "iso", "zip_files", "zip_iso"
+    format_kind: str  # "folder", "iso", "zip_files", "zip_iso", "7z_files", "7z_iso"
     format_label: str
     xbe_name: str
     xbe_info: Optional[XbeInfo]
@@ -294,8 +296,222 @@ def _pick_xbe_candidate(rel_paths: List[str]) -> Tuple[str, str]:
     return best, strip_prefix
 
 
+_FAT32_MAX_FILE = 4 * 1024 ** 3 - 1
+_XBE_HEADER_BYTES = 65536
+
+
+class _PeekDone(Exception):
+    """Internal: enough of a .7z member was decompressed, stop early."""
+
+
+@contextmanager
+def open_7z(path: Path) -> Iterator[Any]:
+    """Open a .7z archive, turning py7zr failures into readable errors."""
+    try:
+        import py7zr
+        from py7zr.exceptions import ArchiveError, PasswordRequired, UnsupportedCompressionMethodError
+    except ImportError as exc:
+        raise ValueError("Falta el componente para leer .7z (py7zr). Ejecutá setup.bat de nuevo.") from exc
+    try:
+        with py7zr.SevenZipFile(path, "r") as zf:
+            if zf.needs_password():
+                raise PasswordRequired()
+            yield zf
+    except PasswordRequired as exc:
+        raise ValueError(f"'{path.name}' tiene contraseña. Descomprimilo a mano y elegí la carpeta o el .iso.") from exc
+    except UnsupportedCompressionMethodError as exc:
+        raise ValueError(
+            f"'{path.name}' usa un método de compresión .7z no soportado. "
+            "Descomprimilo con 7-Zip y elegí la carpeta o el .iso."
+        ) from exc
+    except (ArchiveError, lzma.LZMAError, EOFError) as exc:
+        raise ValueError(f"El archivo '{path.name}' está dañado o no es un .7z válido ({exc}).") from exc
+
+
+def extract_7z(
+    path: Path,
+    out_path_for: Callable[[str], Path],
+    targets: Optional[List[str]] = None,
+    total_bytes: int = 0,
+    progress_cb: Optional[ProgressCallback] = None,
+    cancel_event: Optional[threading.Event] = None,
+) -> None:
+    """Stream .7z members to out_path_for(member_name), with progress and cancellation."""
+    with open_7z(path) as zf:
+        from py7zr.io import Py7zIO, WriterFactory
+
+        # py7zr decompresses independent blocks in parallel threads
+        lock = threading.Lock()
+        copied = 0
+        opened: List[Any] = []
+
+        class DiskWriter(Py7zIO):
+            def __init__(self, name: str) -> None:
+                self._label = PurePosixPath(name).name
+                out_fp = out_path_for(name)
+                out_fp.parent.mkdir(parents=True, exist_ok=True)
+                self._fp = open(out_fp, "wb")
+                opened.append(self._fp)
+                self._size = 0
+
+            def write(self, data: Any) -> int:
+                nonlocal copied
+                _check_cancel(cancel_event)
+                self._fp.write(data)
+                self._size += len(data)
+                with lock:
+                    copied += len(data)
+                    if progress_cb is not None:
+                        progress_cb(copied, total_bytes, self._label)
+                return len(data)
+
+            def read(self, size: Optional[int] = None) -> bytes:
+                return b""
+
+            def seek(self, offset: int, whence: int = 0) -> int:
+                return 0
+
+            def flush(self) -> None:
+                self._fp.flush()
+
+            def size(self) -> int:
+                return self._size
+
+            def close(self) -> None:
+                self._fp.close()
+
+        class DiskFactory(WriterFactory):
+            def create(self, filename: str) -> Py7zIO:
+                return DiskWriter(filename)
+
+        try:
+            zf.extract(targets=targets, factory=DiskFactory())
+        finally:
+            # py7zr doesn't close writers when it fails midway, and Windows can't delete open files
+            for fp in opened:
+                fp.close()
+
+
+def _peek_7z_member(path: Path, name: str, limit: int) -> bytes:
+    """Return the first `limit` bytes of a member, stopping decompression once they are available."""
+    buf = bytearray()
+    try:
+        with open_7z(path) as zf:
+            from py7zr.io import Py7zIO, WriterFactory
+
+            class PeekWriter(Py7zIO):
+                def write(self, data: Any) -> int:
+                    buf.extend(data[: limit - len(buf)])
+                    if len(buf) >= limit:
+                        raise _PeekDone()
+                    return len(data)
+
+                def read(self, size: Optional[int] = None) -> bytes:
+                    return b""
+
+                def seek(self, offset: int, whence: int = 0) -> int:
+                    return 0
+
+                def flush(self) -> None:
+                    pass
+
+                def size(self) -> int:
+                    return len(buf)
+
+            class PeekFactory(WriterFactory):
+                def create(self, filename: str) -> Py7zIO:
+                    return PeekWriter()
+
+            zf.extract(targets=[name], factory=PeekFactory())
+    except _PeekDone:
+        pass
+    return bytes(buf)
+
+
+def _filesystem_name(path: Path) -> str:
+    if os.name != "nt":
+        return ""
+    buf = ctypes.create_unicode_buffer(64)
+    root = path.resolve().anchor
+    ok = ctypes.windll.kernel32.GetVolumeInformationW(
+        ctypes.c_wchar_p(root), None, 0, None, None, None, buf, len(buf)
+    )
+    return buf.value.upper() if ok else ""
+
+
+def _pick_temp_parent(needed: int, dest_dir: Path) -> Path:
+    """Choose where a nested ISO is unpacked: the system temp folder, or the output drive if temp is too full."""
+    margin = 64 * 1024 * 1024
+    for candidate in (Path(tempfile.gettempdir()), dest_dir.parent):
+        if shutil.disk_usage(candidate).free < needed + margin:
+            continue
+        if needed > _FAT32_MAX_FILE and _filesystem_name(candidate) == "FAT32":
+            continue
+        return candidate
+    raise ValueError(
+        f"No hay espacio para descomprimir la ISO interna ({needed / 1024 ** 3:.1f} GB). "
+        "Liberá espacio en el disco del sistema, o descomprimí la ISO a mano y elegila directamente."
+    )
+
+
+def _resolve_member_path(dest_dir: Path, rel: str) -> Path:
+    dest_resolved = dest_dir.resolve()
+    out_fp = (dest_dir / "/".join(_safe_rel_parts(PurePosixPath(rel).parts))).resolve()
+    if dest_resolved not in out_fp.parents:
+        raise ValueError(f"Unsafe archive path: {rel}")
+    return out_fp
+
+
+# Reading default.xbe from a solid .7z can mean decompressing everything stored before it,
+# so keep the last results (the GUI, the packager and the extractor all inspect the same file).
+_7z_info_cache: Dict[Tuple[str, int, int], "GameSourceInfo"] = {}
+
+
+def _inspect_7z(path: Path) -> GameSourceInfo:
+    st = path.stat()
+    key = (str(path.resolve()), st.st_mtime_ns, st.st_size)
+    cached = _7z_info_cache.get(key)
+    if cached is not None:
+        return cached
+
+    with open_7z(path) as zf:
+        files = [(f.filename, f.uncompressed) for f in zf.list() if f.is_file]
+    best_rel, strip_prefix = _pick_xbe_candidate([n for n, _ in files])
+    if best_rel:
+        pref = strip_prefix + "/" if strip_prefix else ""
+        scoped = [sz for n, sz in files if n.startswith(pref)]
+        info = GameSourceInfo(
+            source_path=path,
+            format_kind="7z_files",
+            format_label="Archivo .7z (archivos del juego)",
+            xbe_name=PurePosixPath(best_rel).name,
+            xbe_info=parse_xbe_metadata(_peek_7z_member(path, best_rel, _XBE_HEADER_BYTES)),
+            file_count=len(scoped),
+            total_bytes=sum(scoped),
+            strip_prefix=strip_prefix,
+        )
+    else:
+        isos = [(n, sz) for n, sz in files if n.lower().endswith((".iso", ".xiso"))]
+        if not isos:
+            raise ValueError(f"El archivo '{path.name}' no contiene ningún .xbe ni imagen .iso/.xiso.")
+        iso_name, iso_size = max(isos, key=lambda e: e[1])
+        info = GameSourceInfo(
+            source_path=path,
+            format_kind="7z_iso",
+            format_label=f"Archivo .7z (contiene {PurePosixPath(iso_name).name})",
+            xbe_name="default.xbe",
+            xbe_info=None,
+            file_count=1,
+            total_bytes=iso_size,
+            nested_iso_name=iso_name,
+        )
+    _7z_info_cache.clear()
+    _7z_info_cache[key] = info
+    return info
+
+
 def inspect_game_source(path: Path) -> GameSourceInfo:
-    """Inspect a game folder, .iso/.xiso, or .zip without extracting the whole archive."""
+    """Inspect a game folder, .iso/.xiso, .zip, or .7z without extracting the whole archive."""
     if not path.exists():
         raise FileNotFoundError(f"No existe la ruta: {path}")
 
@@ -391,9 +607,12 @@ def inspect_game_source(path: Path) -> GameSourceInfo:
                 )
             raise ValueError(f"El archivo '{path.name}' no contiene ningún .xbe ni imagen .iso/.xiso.")
 
+    if suffix == ".7z":
+        return _inspect_7z(path)
+
     raise ValueError(
         f"Formato no soportado ('{path.suffix or path.name}'). "
-        "Usá una carpeta descomprimida, .iso, .xiso o .zip."
+        "Usá una carpeta descomprimida, .iso, .xiso, .zip o .7z."
     )
 
 
@@ -495,26 +714,56 @@ def extract_game_source(
                     progress_cb(copied, total, "/".join(parts))
         return info.xbe_name, info.xbe_info
 
-    if info.format_kind == "zip_iso":
+    if info.format_kind == "7z_files":
+        pref = (info.strip_prefix + "/") if info.strip_prefix else ""
+        with open_7z(source_path) as zf:
+            names = [f.filename for f in zf.list() if f.is_file and f.filename.startswith(pref)]
+        for name in names:
+            _resolve_member_path(dest_game_dir, name[len(pref) :])
+        if log_cb:
+            log_cb(f"Extrayendo {len(names)} archivos desde {source_path.name}...")
+        extract_7z(
+            source_path,
+            lambda name: _resolve_member_path(dest_game_dir, name[len(pref) :]),
+            targets=names,
+            total_bytes=info.total_bytes,
+            progress_cb=progress_cb,
+            cancel_event=cancel_event,
+        )
+        return info.xbe_name, info.xbe_info
+
+    if info.format_kind in ("zip_iso", "7z_iso"):
         assert info.nested_iso_name is not None
-        with tempfile.TemporaryDirectory(prefix="xefu_iso_") as tmp:
+        with tempfile.TemporaryDirectory(
+            prefix="xefu_iso_", dir=_pick_temp_parent(info.total_bytes, dest_game_dir)
+        ) as tmp:
             tmp_iso = Path(tmp) / "game.iso"
             if log_cb:
-                log_cb(f"Descomprimiendo ISO interna '{info.nested_iso_name}' desde .zip...")
-            with zipfile.ZipFile(source_path, "r") as zf:
-                zi = zf.getinfo(info.nested_iso_name)
-                total = zi.file_size
-                copied = 0
-                with zf.open(zi, "r") as zsrc, open(tmp_iso, "wb") as dst:
-                    while True:
-                        _check_cancel(cancel_event)
-                        buf = zsrc.read(2 * 1024 * 1024)
-                        if not buf:
-                            break
-                        dst.write(buf)
-                        copied += len(buf)
-                        if progress_cb is not None:
-                            progress_cb(copied, total, f"[ZIP] {PurePosixPath(info.nested_iso_name).name}")
+                log_cb(f"Descomprimiendo ISO interna '{info.nested_iso_name}' desde {source_path.suffix}...")
+            if info.format_kind == "7z_iso":
+                extract_7z(
+                    source_path,
+                    lambda _name: tmp_iso,
+                    targets=[info.nested_iso_name],
+                    total_bytes=info.total_bytes,
+                    progress_cb=progress_cb,
+                    cancel_event=cancel_event,
+                )
+            else:
+                with zipfile.ZipFile(source_path, "r") as zf:
+                    zi = zf.getinfo(info.nested_iso_name)
+                    total = zi.file_size
+                    copied = 0
+                    with zf.open(zi, "r") as zsrc, open(tmp_iso, "wb") as dst:
+                        while True:
+                            _check_cancel(cancel_event)
+                            buf = zsrc.read(2 * 1024 * 1024)
+                            if not buf:
+                                break
+                            dst.write(buf)
+                            copied += len(buf)
+                            if progress_cb is not None:
+                                progress_cb(copied, total, f"[ZIP] {PurePosixPath(info.nested_iso_name).name}")
             iso_info = inspect_game_source(tmp_iso)
             if log_cb:
                 log_cb(f"Extrayendo archivos XDVDFS desde {PurePosixPath(info.nested_iso_name).name}...")
@@ -526,7 +775,7 @@ def extract_game_source(
 
 
 def find_matching_configs(compat_source: Path, title_id_hex: str) -> List[str]:
-    """Return matching Configs/*.bin filenames for a Title ID from a folder or zip pack."""
+    """Return matching Configs/*.bin filenames for a Title ID from a folder, .zip or .7z pack."""
     if not title_id_hex or not compat_source.exists():
         return []
     tid = title_id_hex.upper()
@@ -539,17 +788,22 @@ def find_matching_configs(compat_source: Path, title_id_hex: str) -> List[str]:
             for p in sorted(cfg_dir.glob("*.bin")):
                 if p.name.upper().startswith(tid):
                     matches.append(p.name)
-    elif compat_source.suffix.lower() == ".zip":
+    elif compat_source.suffix.lower() in (".zip", ".7z"):
         try:
-            with zipfile.ZipFile(compat_source, "r") as zf:
-                for name in sorted(zf.namelist()):
-                    norm = name.replace("\\", "/")
-                    if "/configs/" in norm.lower() and norm.lower().endswith(".bin"):
-                        base = PurePosixPath(norm).name
-                        if base.upper().startswith(tid):
-                            matches.append(base)
-        except zipfile.BadZipFile:
-            pass
+            if compat_source.suffix.lower() == ".7z":
+                with open_7z(compat_source) as sz:
+                    names = sz.namelist()
+            else:
+                with zipfile.ZipFile(compat_source, "r") as zf:
+                    names = zf.namelist()
+        except (zipfile.BadZipFile, ValueError):
+            names = []
+        for name in sorted(names):
+            norm = "/" + name.replace("\\", "/")
+            if "/configs/" in norm.lower() and norm.lower().endswith(".bin"):
+                base = PurePosixPath(norm).name
+                if base.upper().startswith(tid):
+                    matches.append(base)
     return matches
 
 

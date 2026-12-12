@@ -72,6 +72,12 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE
 
 ---
 
+## py7zr (Python Dependency, Not Bundled)
+
+`setup.bat` installs [py7zr](https://github.com/miurahr/py7zr) (LGPL-2.1-or-later) from PyPI to read `.7z` archives. It is not redistributed in this repository.
+
+---
+
 ## Optional Runtime Compatibility Metadata (Not Bundled in This Repository)
 
 When running the GUI, XeFu-USB-Patcher can optionally download and locally cache compatibility metadata into `data/` (gitignored):

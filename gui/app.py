@@ -10,7 +10,7 @@ import sys
 import threading
 from pathlib import Path
 from tkinter import filedialog, messagebox
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 import customtkinter as ctk
 
@@ -71,6 +71,9 @@ class XefuUsbApp(ctk.CTk):
         self.worker_thread: Optional[threading.Thread] = None
         self.current_game_info: Optional[game_loader.GameSourceInfo] = None
         self.current_game_error: Optional[str] = None
+        self.game_inspecting = False
+        self._inspect_token = 0
+        self._auto_title = ""
         self.usb_drives: List[Dict[str, object]] = []
         self.advanced_visible = False
         self.log_visible = False
@@ -811,7 +814,7 @@ class XefuUsbApp(ctk.CTk):
             meta = compat_db.get_status_meta("unknown")
             self.compat_frame.configure(border_color=("gray60", "gray40"))
             self.compat_pill.configure(text=f" {meta.get_label(self.lang)} ", fg_color=meta.bg, text_color=meta.fg)
-            if info.format_kind == "zip_iso":
+            if info.format_kind in ("zip_iso", "7z_iso"):
                 msg = self._tr("compat_zip_iso_hint", name=info.source_path.stem)
             else:
                 msg = self._tr("compat_not_found")
@@ -982,6 +985,10 @@ class XefuUsbApp(ctk.CTk):
         self.preview_out_lbl.configure(text=self._tr("preview_final", path=final_p))
 
     def _render_game_metadata(self) -> None:
+        if self.game_inspecting:
+            self.game_meta_lbl.configure(text=self._tr("game_reading"), text_color=("gray35", "gray70"))
+            self.config_badge_lbl.configure(text="")
+            return
         if self.current_game_error is not None:
             self.game_meta_lbl.configure(
                 text=self._tr("game_err", err=self.current_game_error),
@@ -1022,9 +1029,9 @@ class XefuUsbApp(ctk.CTk):
         path = filedialog.askopenfilename(
             title=self._tr("dlg_pick_game_file"),
             filetypes=[
-                (self._tr("ft_games"), "*.iso *.xiso *.zip"),
+                (self._tr("ft_games"), "*.iso *.xiso *.zip *.7z"),
                 (self._tr("ft_iso"), "*.iso *.xiso"),
-                (self._tr("ft_zip"), "*.zip"),
+                (self._tr("ft_zip"), "*.zip *.7z"),
                 (self._tr("ft_all"), "*.*"),
             ],
         )
@@ -1039,18 +1046,59 @@ class XefuUsbApp(ctk.CTk):
     def _set_and_inspect_game(self, path: Path) -> None:
         self.game_path_var.set(str(path))
         self.manual_compat_override = False
+        self._inspect_token += 1
+        token = self._inspect_token
+        if path.suffix.lower() != ".7z" or path.is_dir():
+            self._finish_inspect(path, token, *self._inspect_game(path))
+            return
+
+        # Solid .7z archives can take a while to reach default.xbe: read them off the UI thread
+        self.game_inspecting = True
+        self.current_game_info = None
+        self.current_game_error = None
+        self.build_btn.configure(state="disabled")
+        self._render_game_metadata()
+
+        result: list = []
+        threading.Thread(target=lambda: result.append(self._inspect_game(path)), daemon=True).start()
+
+        def poll() -> None:
+            if token != self._inspect_token:
+                return
+            if result:
+                self._finish_inspect(path, token, *result[0])
+            else:
+                self.after(50, poll)
+
+        poll()
+
+    @staticmethod
+    def _inspect_game(path: Path) -> Tuple[Optional[game_loader.GameSourceInfo], Optional[str]]:
         try:
-            info = game_loader.inspect_game_source(path)
-            self.current_game_info = info
-            self.current_game_error = None
-            if info.xbe_info:
-                self.aurora_title_var.set(info.xbe_info.title_name)
-            elif not self.aurora_title_var.get().strip():
-                self.aurora_title_var.set(path.stem)
-            self.xbe_override_var.set(info.xbe_name)
+            return game_loader.inspect_game_source(path), None
         except Exception as exc:
-            self.current_game_info = None
-            self.current_game_error = str(exc)
+            return None, str(exc)
+
+    def _finish_inspect(
+        self, path: Path, token: int, info: Optional[game_loader.GameSourceInfo], err: Optional[str]
+    ) -> None:
+        if token != self._inspect_token:
+            return  # another game was picked meanwhile
+        if self.game_inspecting:
+            self.game_inspecting = False
+            self.build_btn.configure(state="normal")
+        self.current_game_info = info
+        self.current_game_error = err
+        if info is not None:
+            current = self.aurora_title_var.get().strip()
+            if info.xbe_info:
+                self._auto_title = info.xbe_info.title_name
+                self.aurora_title_var.set(self._auto_title)
+            elif not current or current == self._auto_title:
+                # Don't carry over the previous game's title (it also names the output folder)
+                self._auto_title = path.stem
+                self.aurora_title_var.set(self._auto_title)
+            self.xbe_override_var.set(info.xbe_name)
         self._render_game_metadata()
         self._refresh_compatibility(auto_select=True)
         self._update_preview_path()
@@ -1065,7 +1113,7 @@ class XefuUsbApp(ctk.CTk):
     def _pick_xefu_zip(self) -> None:
         path = filedialog.askopenfilename(
             title=self._tr("dlg_pick_xefu_zip"),
-            filetypes=[(self._tr("ft_zip"), "*.zip")],
+            filetypes=[(self._tr("ft_zip"), "*.zip *.7z")],
         )
         if path:
             self.xefu_pack_var.set(path)

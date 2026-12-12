@@ -8,6 +8,8 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
+import time
 import zipfile
 from pathlib import Path
 
@@ -310,6 +312,67 @@ def test_formats_and_packager() -> None:
     out5 = Path(str(res_xefu5["output_path"]))
     assert (out5 / "hddx" / "Compatibility" / "xefu5.xex").is_file()
     assert (out5 / "hddx" / "Compatibility" / "xefutitle5.xex").is_file()
+    # 7. .7z: solid with wrapper folder, non-solid, and wrapping an .xiso
+    import py7zr
+
+    big = b"\x5a" * (3 * 1024 * 1024)
+    z7_files = work / "shar_files.7z"
+    with py7zr.SevenZipFile(z7_files, "w") as zf:
+        zf.writestr(b"readme", "readme.txt")
+        zf.writestr(big, "SHAR_PC/Data/a_first.bin")
+        zf.writestr(b"", "SHAR_PC/Data/empty.bin")
+        zf.writestr(xbe_bytes, "SHAR_PC/default.xbe")
+    info_7z = game_loader.inspect_game_source(z7_files)
+    assert info_7z.format_kind == "7z_files" and info_7z.strip_prefix == "SHAR_PC"
+    assert info_7z.xbe_info and info_7z.xbe_info.title_id_hex == "56550010"
+    assert info_7z.file_count == 3
+    progress: list = []
+    out_7z = work / "out_7z_files"
+    game_loader.extract_game_source(z7_files, out_7z, progress_cb=lambda d, t, _l: progress.append((d, t)))
+    assert (out_7z / "default.xbe").read_bytes() == xbe_bytes
+    assert (out_7z / "Data" / "a_first.bin").read_bytes() == big
+    assert (out_7z / "Data" / "empty.bin").read_bytes() == b""
+    assert not (out_7z / "readme.txt").exists()
+    assert progress[-1] == (info_7z.total_bytes, info_7z.total_bytes)
+
+    cancelled = threading.Event()
+    cancelled.set()
+    try:
+        game_loader.extract_game_source(z7_files, work / "out_7z_cancel", cancel_event=cancelled)
+        raise AssertionError("cancel was ignored")
+    except game_loader.CancelledError:
+        pass
+
+    z7_iso = work / "shar_wrapped_iso.7z"
+    with py7zr.SevenZipFile(z7_iso, "w") as zf:
+        zf.write(xiso_path, "shar.xiso")
+    assert game_loader.inspect_game_source(z7_iso).format_kind == "7z_iso"
+    _, iso_xbe = game_loader.extract_game_source(z7_iso, work / "out_7z_iso")
+    assert iso_xbe and iso_xbe.title_id_hex == "56550010"
+    assert (work / "out_7z_iso" / "Data" / "test.bin").read_bytes() == b"SIMPSONS_ASSET_DATA_1234"
+
+    z7_pw = work / "password.7z"
+    with py7zr.SevenZipFile(z7_pw, "w", password="test") as zf:
+        zf.writestr(xbe_bytes, "default.xbe")
+    z7_bad = work / "broken.7z"
+    z7_bad.write_bytes(z7_files.read_bytes()[:200])
+    for bad, expected in ((z7_pw, "contraseña"), (z7_bad, "dañado")):
+        try:
+            game_loader.inspect_game_source(bad)
+            raise AssertionError(f"{bad.name} should be rejected")
+        except ValueError as exc:
+            assert expected in str(exc), exc
+
+    # XeFu pack as .7z
+    z7_pack = work / "pack.7z"
+    with py7zr.SevenZipFile(z7_pack, "w") as zf:
+        for name in ("config_loader_xefu7.xex", "xefutitle7.xex"):
+            zf.write(compat / name, f"Compatibility/{name}")
+        zf.writestr(b"cfg", "Compatibility/Configs/56550010.bin")
+    assert build_usb_package.list_available_xefu(z7_pack)["config_loader_xefu7.xex"]
+    assert game_loader.find_matching_configs(z7_pack, "56550010") == ["56550010.bin"]
+    print("[PASS] .7z games (files, nested ISO), cancel, password/corrupt errors, .7z XeFu pack")
+
     print("[PASS] XBE + XISO + Redump ISO + ZIP + ZIP-ISO + xefu1/5/7b/2021a packaging round-trip")
 
 
@@ -453,6 +516,19 @@ def test_gui_smoke() -> None:
         assert win.current_compat_match is not None and win.current_compat_match.entry is not None
         assert win.selected_xefu_filename == "config_loader_xefu7.xex"
         assert "Officially Supported" in win.compat_pill.cget("text")
+
+        # .7z is inspected in a background thread; titles must not leak from the previous game
+        formats = ROOT / "build" / "test_out" / "formats"
+        for name, title in (("shar_files.7z", "The Simpsons Hit & Run"), ("shar_wrapped_iso.7z", "shar_wrapped_iso")):
+            win._set_and_inspect_game(formats / name)
+            assert win.game_inspecting and win.build_btn.cget("state") == "disabled"
+            deadline = time.time() + 20
+            while win.game_inspecting and time.time() < deadline:
+                win.update()
+                time.sleep(0.01)
+            assert win.current_game_error is None and win.build_btn.cget("state") == "normal"
+            assert win.aurora_title_var.get() == title
+        win._set_and_inspect_game(xiso_path)
 
         # Open Details & Browser dialogs briefly
         details = win._open_compat_details()

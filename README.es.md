@@ -8,7 +8,7 @@ Incluye:
 1. Un lanzador clean-room para Xbox 360 (`assets/default.xex`, compilado desde [`launcher/main.c`](launcher/main.c) con **xsdk** bajo licencia MIT) que redirige `\??\X:`, `\??\Y:` y `\??\cache:` hacia tu carpeta USB y arranca XeFu mediante `XamLoaderLaunchTitleEx`.
 2. Un parcheador PowerPC dinámico ([`tools/patch_xefu.py`](tools/patch_xefu.py)) que anula la sobrescritura de rutas fijas hacia `HddX` y desactiva `XMountUtilityDrive` (evitando escrituras en crudo sobre `\Device\Harddisk0\partition0` offset `0x800`), reempaquetando un `XEX2` con cadenas SHA-1 verificadas.
    También hace que XeFu reactive al arrancar la protección de páginas del hipervisor (syscall 0 de freeboot, op 3). Las imágenes de xeBuild la dejan apagada y eso hace crashear a XeFu en su primera instrucción en modo usuario. DashLaunch solo la reactiva para XEX lanzados desde `HddX` (`\Device\Harddisk0\SystemPartition\Compatibility`). Queda activa hasta reiniciar, así que reiniciá la consola si algún homebrew anda mal después de jugar.
-3. Una interfaz gráfica bilingüe (**Español / English**) en CustomTkinter ([`gui/app.py`](gui/app.py)) con extractor **XDVDFS** nativo en Python (`.iso` / `.xiso`), soporte `.zip` y carpetas descomprimidas, detección de USB en Windows, verificación de `Configs\`, **indicador de compatibilidad ConsoleMods con recomendación automática de XeFu** (13 variantes soportadas) e inyección automática de Título y Title ID en `default.xex` para Aurora.
+3. Una interfaz gráfica bilingüe (**Español / English**) en CustomTkinter ([`gui/app.py`](gui/app.py)) con extractor **XDVDFS** nativo en Python (`.iso` / `.xiso`), soporte `.zip` / `.7z` y carpetas descomprimidas, detección de USB en Windows, verificación de `Configs\`, **indicador de compatibilidad ConsoleMods con recomendación automática de XeFu** (13 variantes soportadas) e inyección automática de Título y Title ID en `default.xex` para Aurora.
 
 ---
 
@@ -31,24 +31,24 @@ Podés colocar el pack de cualquiera de estas dos formas:
           ├── Configs/                  (opcional: configs *.bin comunitarios para config_loader_xefu7)
           └── dash/                     (opcional: archivos del dash de Xbox original)
   ```
-- **Opción B (cualquier ruta en tu PC):** Dejá tu carpeta `Compatibility\` o archivo `.zip` del pack en cualquier carpeta y seleccionalo desde la interfaz gráfica en la sección **2. Emulador XeFu y Pack de Compatibilidad** (se recuerda automáticamente en `settings.json`).
+- **Opción B (cualquier ruta en tu PC):** Dejá tu carpeta `Compatibility\` o archivo `.zip` / `.7z` del pack en cualquier carpeta y seleccionalo desde la interfaz gráfica en la sección **2. Emulador XeFu y Pack de Compatibilidad** (se recuerda automáticamente en `settings.json`).
 
 ### 2. Juego de Xbox original (aportado por el usuario)
 Tu juego puede estar en **cualquier carpeta de tu PC**. Seleccionalo en el paso 1 de la GUI en cualquiera de estos formatos aceptados:
 - **Carpeta descomprimida** con `default.xbe` y los archivos del juego
 - **Imagen `.iso` o `.xiso`** (soporta tanto **XISO** como **ISOs Redump / XGD1** completos en Python puro, sin usar `extract-xiso`)
-- **Archivo `.zip`** (ya sea con los archivos sueltos o con un `.iso`/`.xiso` adentro)
+- **Archivo `.zip` o `.7z`** (ya sea con los archivos sueltos o con un `.iso`/`.xiso` adentro)
 
 ---
 
 ## Inicio rápido (Windows)
 
 1. Ejecutá **`setup.bat`** (doble clic).
-   - Crea `.venv` e instala `customtkinter`, `pillow` y `cryptography`.
+   - Crea `.venv` e instala `customtkinter`, `pillow`, `cryptography` y `py7zr`.
    - Usa el lanzador clean-room incluido [`assets/default.xex`](assets/default.xex) (no hace falta WSL ni Xbox 360 SDK salvo que quieras recompilar `launcher/`).
 2. Ejecutá **`start.bat`** (o **`iniciar.bat`**) para abrir la interfaz gráfica (podés alternar entre `EN` y `ES` arriba a la derecha).
 3. En la interfaz:
-   - Elegí tu **Juego de Xbox Original** (`.iso`, `.xiso`, `.zip` o carpeta): la app lee `default.xbe` automáticamente y muestra Título, Title ID, región y si existe un config en `Configs\`.
+   - Elegí tu **Juego de Xbox Original** (`.iso`, `.xiso`, `.zip`, `.7z` o carpeta): la app lee `default.xbe` automáticamente y muestra Título, Title ID, región y si existe un config en `Configs\`.
    - Verificá el **Pack XeFu** y elegí la **versión de XeFu** (`config_loader_xefu7.xex` recomendada).
    - Elegí una unidad **USB detectada** (o cualquier carpeta de salida) y presioná **Armar paquete para Xbox 360**.
 4. Copiá la carpeta generada a `Usb0:\BC\<Nombre del Juego>\` en tu USB (si no elegiste directamente la unidad USB) y lanzá `default.xex` desde **Aurora**.

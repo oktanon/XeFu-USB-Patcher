@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage 6 packager: builds a ready-to-run USB BC package from XeFu pack + game (folder/.iso/.xiso/.zip)."""
+"""Stage 6 packager: builds a ready-to-run USB BC package from XeFu pack + game (folder/.iso/.xiso/.zip/.7z)."""
 
 from __future__ import annotations
 
@@ -39,15 +39,18 @@ def _find_compat_root(root: Path) -> Path:
 
 @contextmanager
 def resolve_xefu_dir(xefu_source: Path) -> Iterator[Path]:
-    """Yield a Compatibility/ directory from either a folder or a .zip pack."""
+    """Yield a Compatibility/ directory from either a folder or a .zip/.7z pack."""
     if xefu_source.is_dir():
         yield _find_compat_root(xefu_source)
         return
-    if xefu_source.is_file() and xefu_source.suffix.lower() == ".zip":
+    if xefu_source.is_file() and xefu_source.suffix.lower() in (".zip", ".7z"):
         with tempfile.TemporaryDirectory(prefix="xefu_pack_") as tmp:
             tmp_path = Path(tmp)
-            with zipfile.ZipFile(xefu_source, "r") as zf:
-                zf.extractall(tmp_path)
+            if xefu_source.suffix.lower() == ".7z":
+                game_loader.extract_7z(xefu_source, lambda name: game_loader._resolve_member_path(tmp_path, name))
+            else:
+                with zipfile.ZipFile(xefu_source, "r") as zf:
+                    zf.extractall(tmp_path)
             yield _find_compat_root(tmp_path)
         return
     raise FileNotFoundError(f"Ruta de pack XeFu no válida: {xefu_source}")
@@ -147,7 +150,7 @@ def build_package(
     for rel in ("xbox1/TDATA", "xbox1/UDATA", "cache/Xbox0", "cache/Xbox1", "cache/Xbox2"):
         (final_out / rel).mkdir(parents=True, exist_ok=True)
 
-    # Extract / copy game files first (in case zip_iso reveals XBE metadata only after inner ISO extraction)
+    # Extract / copy game files first (in case zip_iso/7z_iso reveals XBE metadata only after inner ISO extraction)
     game_out = final_out / "game"
     detected_xbe_info: Optional[game_loader.XbeInfo] = source_info.xbe_info if source_info else None
     detected_xbe_name = xbe_override.strip() if xbe_override and xbe_override.strip() else "default.xbe"
@@ -270,7 +273,7 @@ def main() -> int:
         "--xefu-dir",
         type=Path,
         required=True,
-        help="Carpeta Compatibility/ o archivo .zip del pack de XeFu",
+        help="Carpeta Compatibility/ o archivo .zip/.7z del pack de XeFu",
     )
     parser.add_argument(
         "--launcher",
@@ -284,7 +287,7 @@ def main() -> int:
         dest="game_source",
         type=Path,
         default=None,
-        help="Carpeta del juego, .iso, .xiso o .zip (opcional)",
+        help="Carpeta del juego, .iso, .xiso, .zip o .7z (opcional)",
     )
     parser.add_argument(
         "--output",
