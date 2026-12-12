@@ -2,58 +2,154 @@
 
 *Language / Idioma: **English** | [Español (README.es.md)](README.es.md)*
 
-**XeFu-USB-Patcher** packages Original Xbox games to run on **RGH / JTAG Xbox 360** consoles **directly from USB, with no internal hard drive (`HddX`) required** (ideal for Xbox 360 E / 4 GB Slim models without an internal HDD).
+**XeFu-USB-Patcher** prepares **Original Xbox** games to run on an **RGH or JTAG Xbox 360 directly from USB, with no internal hard drive** or `HddX` partition. It is ideal for an Xbox 360 E or a 4 GB model.
 
-It combines:
+Pick the game in a window, click one button, and you get a folder ready to copy to your USB drive and open from Aurora.
+
+![XeFu-USB-Patcher main window](docs/images/gui-en.png)
+
+---
+
+## What You Need
+
+**On the console**
+- An Xbox 360 with **RGH or JTAG** and a launcher such as **Aurora**.
+- A USB stick or drive the console can read (for example, FAT32).
+
+**On the PC**
+- Windows 10 or 11.
+- [Python 3.10 or newer](https://www.python.org/downloads/). Tick **"Add python.exe to PATH"** when installing it.
+- An internet connection the first time, to install the components.
+
+**Files you must supply yourself**
+- A **XeFu compatibility pack** (`Compatibility` folder).
+- Your own copy of the **Original Xbox game**.
+
+> **Legal notice:** this repository contains no Microsoft binaries (`xefu*.xex`, `xefutitle*.xex`, Original Xbox dashboard files) and no games. Each user supplies their own.
+
+---
+
+## Installation and First Use
+
+### 1. Download this repository
+
+You need **the whole repository** on your PC. Downloading only `default.xex` or another single file is not enough.
+
+**Option A: download the ZIP (easiest)**
+1. Download [XeFu-USB-Patcher as a ZIP](https://github.com/oktanon/XeFu-USB-Patcher/archive/refs/heads/main.zip), or click the green **Code → Download ZIP** button on the [repository page](https://github.com/oktanon/XeFu-USB-Patcher).
+2. **Extract the whole ZIP** to a folder, for example `C:\XeFu-USB-Patcher`. Don't run anything from inside the ZIP.
+
+**Option B: clone it with [Git](https://git-scm.com/downloads)**
+```bash
+git clone https://github.com/oktanon/XeFu-USB-Patcher.git
+```
+
+### 2. Install the components
+
+Open the folder and double-click **`setup.bat`**. You only need to do this once: it creates a private environment in `.venv` and installs `customtkinter`, `pillow`, `cryptography`, and `py7zr` there.
+
+### 3. Add your XeFu pack
+
+Copy your pack's `Compatibility` folder into `Hacked_Xefu_Pack` (create that folder if it doesn't exist). The app detects it automatically:
+
+```text
+XeFu-USB-Patcher/
+├── setup.bat
+├── start.bat
+└── Hacked_Xefu_Pack/                 <-- create this one yourself
+    └── Compatibility/
+        ├── config_loader_xefu7.xex   (and the other xefu*.xex files)
+        ├── xefutitle7.xex            (and the other xefutitle*.xex files)
+        ├── Configs/                  (optional community *.bin configs)
+        └── dash/                     (optional Original Xbox dash files)
+```
+
+You can also keep the pack anywhere else, as a folder, `.zip`, or `.7z`, and select it in the app.
+
+### 4. Build the package
+
+1. Double-click **`start.bat`**.
+2. **Game:** choose your game. It can be:
+   - an unpacked folder containing `default.xbe`;
+   - an `.iso` or `.xiso` image (XISO or Redump);
+   - a `.zip` or `.7z` containing the game files or an `.iso`/`.xiso`. Password-protected or BCJ2-compressed `.7z` files must be unpacked by hand.
+3. **XeFu:** keep the version the app recommends for that game.
+4. **Output:** choose your USB drive, or any folder on the PC.
+5. Click **Build Xbox 360 Package**.
+
+### 5. Play
+
+1. If you built the package on the PC, copy the **whole** game folder to the USB drive, for example to `Usb0:\BC\<Game Name>\`.
+2. Connect the drive to the console and open that folder's `default.xex` from **Aurora**.
+
+---
+
+## Games Tested on Console
+
+Tested from USB on an RGH Xbox 360 E:
+
+| Game | XeFu | Result |
+| --- | --- | --- |
+| The Simpsons: Hit & Run | `config_loader_xefu7.xex` | Plays and saves |
+| Crash Tag Team Racing | `config_loader_xefu7.xex` | Boots and saves |
+| Half-Life 2 | `xefu5.xex` | Boots and saves |
+| Sonic Riders | `config_loader_xefu7.xex` | Boots and saves |
+
+These were short tests: none of the games was played to the end. The other XeFu versions pass the automated tests on the PC but have not been tried on a console yet.
+
+---
+
+## Saved Games
+
+Saves stay on the USB drive, inside each game's folder, under **`xbox1\`**. Some games use `xbox1\UDATA\` and others `xbox1\TDATA\`, so always treat the `xbox1` folder as one unit.
+
+- **To back them up:** copy the whole `xbox1` folder to your PC.
+- **To restore them:** copy it back into the same game's folder.
+- **If you rebuild the package:** build over the same folder and your saves are kept. If you delete the old folder from the USB drive instead, back up `xbox1` first.
+
+---
+
+## How to Update
+
+1. Get the new version:
+   - **ZIP:** download it again and extract it over your folder, replacing the files. Your pack and settings are not part of the ZIP, so they are kept.
+   - **Git:** run `git pull` in the folder.
+2. Run **`setup.bat`** again, in case there are new components.
+3. **Rebuild the games already on your USB drive** if you want them to get the fixes. Each package keeps the patched XeFu and launcher it was created with. Read [Saved Games](#saved-games) first.
+
+---
+
+## Common Problems
+
+**The Xbox logo doesn't appear at startup.**
+This is normal. The launcher opens XeFu directly and skips the program that usually shows that animation.
+
+**A message says the profile was signed out.**
+You can ignore it: the profile is still signed in, and the game plays and saves as usual.
+
+### How to report a problem
+
+Before reporting, rebuild the package with the latest version and try another XeFu from the list. Compatibility varies a lot between games.
+
+If it still fails, open a [GitHub issue](https://github.com/oktanon/XeFu-USB-Patcher/issues) with:
+- The game's name, region, and **Title ID** (shown in the app).
+- The **XeFu** you used, and whether you tried others.
+- Your console model, and whether it is RGH or JTAG.
+- What you see on screen and when it fails. A photo helps a lot.
+- The **`default.log`** and **`xefu_usb.ini`** files from the game's folder on the USB drive.
+
+Don't upload game or XeFu files.
+
+---
+
+# Technical Information
+
+## How It Works
+
 1. A clean-room Xbox 360 launcher (`assets/default.xex`, built from [`launcher/main.c`](launcher/main.c) with MIT-licensed **xsdk**) that redirects `\??\X:`, `\??\Y:`, and `\??\cache:` to your USB folder and boots XeFu with `XamLoaderLaunchTitleEx`.
 2. A dynamic PowerPC binary patcher ([`tools/patch_xefu.py`](tools/patch_xefu.py)) that removes `HddX` symbolic-link overwrites and stubs `XMountUtilityDrive` (avoiding raw `\Device\Harddisk0\partition0` offset `0x800` writes), then repacks a valid SHA-1 verified `XEX2`.
    It also makes XeFu turn hypervisor page protection back on at startup (freeboot syscall 0, op 3). xeBuild images run with it off, which makes XeFu crash on its first user-mode instruction. DashLaunch only re-enables it for XEXs launched from `HddX` (`\Device\Harddisk0\SystemPartition\Compatibility`). Protection then stays on until you reboot, so reboot the console if some homebrew misbehaves after playing.
 3. A bilingual (**English / Español**) CustomTkinter desktop GUI ([`gui/app.py`](gui/app.py)) with built-in **XDVDFS** (`.iso` / `.xiso`), **`.zip`**, **`.7z`**, and **unpacked folder** extraction, Windows USB drive detection, community `Configs\` matching, **ConsoleMods compatibility indicator & auto-recommended XeFu** (across all 13 XeFu variants), and Aurora Title Name / Title ID injection.
-
----
-
-## ⚠️ Files Not Provided by This Repository (Where to Place Them)
-
-> **Legal Notice:** This repository contains **zero Microsoft binaries** (`xefu*.xex`, `xefutitle*.xex`, Original Xbox dashboard files) and **zero copyrighted game assets**. You must supply your own Xbox 360 Backwards Compatibility pack and your own Original Xbox game backup.
-
-### 1. XeFu Compatibility Pack (User-Supplied)
-You can place your compatibility pack in **either** of these ways:
-- **Option A (Auto-detected on startup):** Place the `Compatibility` folder inside `Hacked_Xefu_Pack\Compatibility\` at the root of this project:
-  ```text
-  XeFu-USB-Patcher/
-  ├── assets/default.xex                (included)
-  ├── gui/                              (included)
-  ├── tools/                            (included)
-  └── Hacked_Xefu_Pack/                 <-- YOU create/place this folder (gitignored)
-      └── Compatibility/
-          ├── config_loader_xefu7.xex   (and xefu.xex..xefu7b.xex, xefu2019.xex, xefu2021a/b/c.xex)
-          ├── xefutitle7.xex            (and xefutitle5/6/7b/2019/2021.xex)
-          ├── Configs/                  (optional community *.bin configs for config_loader_xefu7)
-          └── dash/                     (optional Original Xbox dash files)
-  ```
-- **Option B (Anywhere on disk):** Keep your `Compatibility/` folder or `.zip` / `.7z` pack anywhere on your PC and select it inside the GUI under **2. XeFu Emulator & Compatibility Pack** (the path is saved automatically in `settings.json`).
-
-### 2. Original Xbox Game (User-Supplied)
-Your game can live **anywhere** on your PC. Simply choose it in the GUI (Step 1) in any of these supported formats:
-- **Unpacked folder** containing `default.xbe` (and its game files)
-- **`.iso` or `.xiso` image** (both raw **XISO** and full **Redump / XGD1 DVD ISOs** are extracted natively in pure Python — no `extract-xiso` needed)
-- **`.zip` or `.7z` archive** containing either the unpacked game files or an `.iso` / `.xiso` inside
-
----
-
-## Quick Start (Windows)
-
-1. Run **`setup.bat`** (double-click).
-   - Creates `.venv` and installs `customtkinter`, `pillow`, `cryptography`, and `py7zr`.
-   - Uses the included clean-room [`assets/default.xex`](assets/default.xex) (no WSL or Xbox 360 SDK needed unless you want to recompile `launcher/` yourself).
-2. Run **`start.bat`** (or `iniciar.bat`) to launch the GUI.
-3. In the GUI:
-   - Pick your **Original Xbox Game** (`.iso`, `.xiso`, `.zip`, `.7z`, or unpacked folder) — `default.xbe` metadata (Title, Title ID, Region, matching `Configs\*.bin`) is read automatically.
-   - Verify your **XeFu Pack** and choose the **XeFu version** (`config_loader_xefu7.xex` recommended).
-   - Pick a detected **USB drive** (or any output folder) and click **Build Xbox 360 Package**.
-4. Copy the generated folder to `Usb0:\BC\<Game Name>\` on your USB drive (if you didn't write directly to the USB) and launch `default.xex` from **Aurora**.
-
----
 
 ## Generated USB Output Layout
 
@@ -69,8 +165,8 @@ Usb0:\BC\<Game Name>\
 │       ├── xefutitle7.xex            (or xefutitle.xex for 2019/2021 builds)
 │       ├── Configs\
 │       └── dash\
-├── xbox1\
-│   ├── TDATA\                   (save data)
+├── xbox1\                       (saved games)
+│   ├── TDATA\
 │   └── UDATA\
 ├── cache\
 │   ├── Xbox0\
@@ -81,13 +177,11 @@ Usb0:\BC\<Game Name>\
     └── <extracted game files>
 ```
 
----
-
 ## Supported XeFu Versions
 
 | XeFu Binary | Companion DLL Copied As | Notes |
 | --- | --- | --- |
-| `config_loader_xefu7.xex` | `xefutitle7.xex` | **Recommended.** Loads community `Configs\*.bin` fixes. |
+| `config_loader_xefu7.xex` | `xefutitle7.xex` | General choice. Loads community `Configs\*.bin` fixes. |
 | `xefu7.xex` | `xefutitle7.xex` | Classic 2007 Xbox 360 XeFu 7. |
 | `xefu7b.xex` | `xefutitle7b.xex` | 2007 7b variant. |
 | `xefu2019.xex` | `xefutitle.xex` | Xbox One (2019) build (`xefutitle2019.xex` renamed automatically). |
@@ -96,15 +190,11 @@ Usb0:\BC\<Game Name>\
 | `xefu5.xex` | `xefutitle5.xex` | Mid-2006 build paired with `xefutitle5.xex`. |
 | `xefu.xex`, `xefu1_1.xex`, `xefu2.xex`, `xefu3.xex` | *(self-contained)* | Early 2005–2006 builds (`xefutitle=none`). |
 
----
-
 ## Compatibility Indicator & XeFu Advisor
 
 - **Color-coded rating** (**Official**, **Playable**, **In-Game**, **Menus**, **Unplayable**, **Untested**) matched automatically by `default.xbe` Title ID (via MobCat's DB), XBE Title Name, or filename against the [ConsoleMods Compatibility List](https://consolemods.org/wiki/Xbox_360:Original_Xbox_Games_Compatibility_List).
 - **Automatic XeFu recommendation** across all 13 XeFu variants, plus a **More details** matrix showing status per XeFu, viable alternatives, `Known Issues`, `Tested By`, and direct links to ConsoleMods ([Compatibility List](https://consolemods.org/wiki/Xbox_360:Original_Xbox_Games_Compatibility_List) and [Xenon Fusion Emulator](https://consolemods.org/wiki/Xbox_360:Xenon_Fusion_Emulator)).
 - **Compatibility List browser**: search/filter all ~1,021 titles, manually link a match, update the local cache from the open GitHub mirror, or import an `.html` page saved directly from ConsoleMods.
-
----
 
 ## Command-Line Usage & Building from Source
 
@@ -122,16 +212,14 @@ Usb0:\BC\<Game Name>\
 ### Recompiling `default.xex` (Optional, WSL + xsdk)
 If you want to rebuild [`launcher/main.c`](launcher/main.c) from source using [xenosworks/xsdk](https://github.com/xenosworks/xsdk):
 ```bash
-cmake -S launcher -B build/launcher -DCMAKE_TOOLCHAIN_FILE=/home/estan/Xbox-360-SDK/cmake/xsdk.cmake
+cmake -S launcher -B build/launcher -DCMAKE_TOOLCHAIN_FILE=$HOME/Xbox-360-SDK/cmake/xsdk.cmake
 cmake --build build/launcher
 ```
 Or run `setup.bat -RebuildLauncher` on a machine with WSL + `xsdk`.
 
 ### Console Debugging
-- `default.xex` writes a startup log to `default.log` beside itself on the USB drive (showing symbolic links, `LaunchData`, and any missing files).
+- `default.xex` writes a startup log to `default.log` beside itself on the USB drive (showing symbolic links, `LaunchData`, and any missing files). `mkdir ... failed: 0xC0000035` lines only mean the folder already existed.
 - Enabling **Network log** in **Advanced options** creates `net_log.txt` (`<PC_IP> <PORT>`) beside `default.xex` for real-time logging via `xsdk`'s `tools/net_log.py`.
-
----
 
 ## Project Structure & Documentation
 

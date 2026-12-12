@@ -58,7 +58,7 @@ if ($NeedBuild) {
     if ($WslCmd) {
         Write-Host "[3/4] Compiling launcher/default.xex via WSL + xsdk..." -ForegroundColor Yellow
         $WslRoot = [regex]::Replace(($Root -replace '\\', '/'), '^([A-Za-z]):', { param($m) '/mnt/' + $m.Groups[1].Value.ToLower() })
-        wsl.exe --exec bash -c "cd '$WslRoot' && cmake -S launcher -B build/launcher -DCMAKE_TOOLCHAIN_FILE=/home/estan/Xbox-360-SDK/cmake/xsdk.cmake && cmake --build build/launcher"
+        wsl.exe --exec bash -c "cd '$WslRoot' && cmake -S launcher -B build/launcher -DCMAKE_TOOLCHAIN_FILE=`$HOME/Xbox-360-SDK/cmake/xsdk.cmake && cmake --build build/launcher"
         if ($LASTEXITCODE -ne 0) {
             Write-Host "[ERROR] WSL compilation of default.xex failed." -ForegroundColor Red
             exit 1
