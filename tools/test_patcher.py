@@ -197,6 +197,31 @@ def test_all_xefu_variants() -> None:
     print("[PASS] xbox.xex: correctly refused")
 
 
+def test_boot_logo() -> None:
+    raw = (ROOT / "Hacked_Xefu_Pack" / "Compatibility" / "xbox.xex").read_bytes()
+    out = patch_xefu.patch_boot_logo(raw)
+    xex_lib.verify_xex(out)
+    orig, new = xex_lib.XexImage(raw), xex_lib.XexImage(out)
+    # The "splash" PNG is found through the resource header, so it must survive the repack
+    spans = [
+        {k: b for _, _, k, b in xex_lib.extract_optional_header_spans(x)}[xex_lib.HDR_RESOURCE_INFO] for x in (orig, new)
+    ]
+    assert spans[0] == spans[1] and b"splash" in spans[0]
+    changed = {va for va, *_ in patch_xefu.discover_boot_logo_sites(orig, orig.decompress_image())}
+    a, b = orig.decompress_image(), new.decompress_image()
+    assert {0x82000000 + (i & ~3) for i in range(len(a)) if a[i] != b[i]} <= changed
+    # Every bundled XeFu name fits its LaunchData slot (launcher/main.c falls back to no logo otherwise)
+    for prof in patch_xefu.XEFU_PROFILES:
+        assert len("X:\\" + prof.filename) + 1 <= patch_xefu.LD_X_TARGET - patch_xefu.LD_XEFU_PATH
+    for bad in (out, (ROOT / "assets" / "default.xex").read_bytes()):
+        try:
+            patch_xefu.patch_boot_logo(bad)
+        except ValueError:
+            continue
+        raise AssertionError("patch_boot_logo accepted an unsupported XEX")
+    print("[PASS] xbox.xex: boot-logo stage patched, splash kept, re-patch refused")
+
+
 def test_aurora_customization() -> None:
     for launcher_path in (ROOT / "build" / "launcher" / "default.xex", ROOT / "assets" / "default.xex"):
         raw = launcher_path.read_bytes()
@@ -271,6 +296,7 @@ def test_formats_and_packager() -> None:
     assert (out21 / "game" / "Data" / "test.bin").read_bytes() == b"SIMPSONS_ASSET_DATA_1234"
     ini_21 = (out21 / "xefu_usb.ini").read_text(encoding="utf-8")
     assert "xefu=xefu2021a.xex" in ini_21 and "xefutitle=xefutitle.xex" in ini_21
+    assert "show_logo=1" in ini_21 and "hide_signout=1" in ini_21
 
     res_7b = build_usb_package.build_package(
         xefu_source=compat,
@@ -279,13 +305,17 @@ def test_formats_and_packager() -> None:
         game_source=redump_path,
         xefu_name="xefu7b.xex",
         create_subfolder=False,
-        skip_logo=True,
+        show_logo=False,
+        hide_signout=False,
         net_log_target="192.168.1.50 7370",
     )
     out7b = Path(str(res_7b["output_path"]))
     assert (out7b / "hddx" / "Compatibility" / "xefutitle7b.xex").is_file()
     assert (out7b / "net_log.txt").read_text(encoding="utf-8").strip() == "192.168.1.50 7370"
-    assert "skip_logo=1" in (out7b / "xefu_usb.ini").read_text(encoding="utf-8")
+    ini_7b = (out7b / "xefu_usb.ini").read_text(encoding="utf-8")
+    assert "show_logo=0" in ini_7b and "hide_signout=0" in ini_7b
+    # The logo stage ships even when disabled, so it can be enabled later from the .ini
+    assert (out7b / "hddx" / "Compatibility" / patch_xefu.BOOT_LOGO_FILENAME).is_file()
 
     # 6. Older self-contained XeFu (xefu.xex -> xefutitle=none) and xefu5.xex (xefutitle5.xex)
     res_xefu1 = build_usb_package.build_package(
@@ -552,6 +582,7 @@ def test_gui_smoke() -> None:
 
 if __name__ == "__main__":
     test_all_xefu_variants()
+    test_boot_logo()
     test_aurora_customization()
     test_formats_and_packager()
     test_compat_db()

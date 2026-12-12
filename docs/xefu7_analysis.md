@@ -37,7 +37,7 @@ Importa 47 símbolos de `xam.xex`, 166 de `xboxkrnl.exe` y 2 de `xefutitle7.xex`
 En `xbox.xex` (`0x82021538..0x8202156c`):
 1. Prepara un buffer `launch_data` de `1020` (`0x3FC`) bytes inicializado a cero:
    * `+0x00` (`uint32_t` BE): `1` (indicador de arranque con datos válidos).
-   * `+0x08` (`uint32_t` BE): `0` (mostrar logo de Xbox) o `2` (saltar animación/logo; comprobado en `xefu7.xex` en `0x82038444`).
+   * `+0x08` (`uint32_t` BE): estado de Xbox Live, no del logo: `0` (XeFu intenta iniciar sesión en Live), `1` (ya conectado) o `2` (sin Live). Comprobado en `xefu7.xex` en `0x82038444`.
    * `+0x0C` (`uint32_t` BE): `0` (flags extra de región/configuración pasados a `xefutitle7!ord1` en `0x820be144`).
    * `+0x1FC` (offset `508`, máximo `512` bytes ASCII terminado en `\0`): ruta completa de dispositivo kernel al `.xbe` (ej. `\Device\Mass0\BC\Simpsons Hit and Run\game\default.xbe`).
 2. Llama a `XamLoaderSetLaunchData(launch_data, 1020)`.
@@ -89,3 +89,8 @@ Las siguientes 4 palabras Big-Endian de 32 bits son idénticas en `xefu7.xex` y 
 
 Parche opcional (`--force-mount-d`, desactivado por defecto):
 * `0x82107b8c`: `0x419a006c` → `0x60000000` (`nop`) para forzar el enlace `\??\d:` incluso si `xefutitle7` no activa el bit `0x8`.
+
+## 7. Logo de arranque y mensaje de cierre de sesión
+
+* **Logo:** es el recurso PNG `splash` (640×480) de `xbox.xex`. Ese programa lo dibuja, conserva el cuadro en pantalla (`0x820328f0`) y lanza XeFu. `patch_boot_logo` omite los enlaces al disco interno, la consulta de título, Xbox Live y los diálogos, y lanza la ruta que el lanzador deja en `LaunchData+0x18`.
+* **Cierre de sesión:** en `0x820385d8` XeFu guarda los XUID, llama a `XamUserLogon` (`xam 0x20B`) con XUID en cero y flags `0x33` (cierra la sesión) y otra vez con los XUID guardados y flags `0x31` (la reabre). El parche desvía ambas llamadas a una compuerta que no hace nada si `LaunchData+0x10` es distinto de cero. El patrón es el mismo en los 13 builds.

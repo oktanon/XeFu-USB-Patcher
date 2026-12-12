@@ -196,6 +196,16 @@ MEMPROTECT_ON_WORDS: List[Tuple[int, str]] = [
 ]
 
 
+# LaunchData slots shared by launcher/main.c, the patched XeFu and the patched xbox.xex (unused by stock XeFu).
+LD_HIDE_SIGNOUT = 0x010  # u32: non-zero skips XeFu's profile sign-out / sign-in round trip
+LD_XEFU_PATH = 0x018  # char[0x28]: "X:\\<xefu>.xex" for the patched xbox.xex to launch
+LD_X_TARGET = 0x040
+
+# Name of the patched xbox.xex inside the package. Deliberately not "xbox.xex": XeFu launches X:\xbox.xex itself to
+# report errors, and an unpatched copy would re-point X:/Y: at the internal disk.
+BOOT_LOGO_FILENAME = "xbox_logo.xex"
+
+
 def _find_addi_refs(
     img: bytes, base: int, text_va: int, text_sz: int, target_vas: List[int]
 ) -> Dict[int, List[int]]:
@@ -283,6 +293,10 @@ def discover_patch_sites(
     ob_del_thunks = [va for va, kind, ord_num in imps.get("xboxkrnl.exe", []) if ord_num == 0x104 and kind == 1]
     rtl_init_thunks = [va for va, kind, ord_num in imps.get("xboxkrnl.exe", []) if ord_num == 0x12C and kind == 1]
     get_ld_thunks = [va for va, kind, ord_num in imps.get("xam.xex", []) if ord_num == 0x1A8 and kind == 1]
+    logon_thunks = [va for va, kind, ord_num in imps.get("xam.xex", []) if ord_num == 0x20B and kind == 1]
+    if not logon_thunks:
+        raise ValueError("Binary missing required XamUserLogon import")
+    logon_va = logon_thunks[0]
     if not ob_thunks or not ob_del_thunks or not rtl_init_thunks or not get_ld_thunks:
         raise ValueError("Binary missing required ObCreateSymbolicLink/ObDeleteSymbolicLink/RtlInitAnsiString/GetLaunchData imports")
     ob_link_va = ob_thunks[0]
@@ -392,6 +406,20 @@ def discover_patch_sites(
             "(already patched or unsupported XeFu)"
         )
 
+    # Locate XamUserLogon(zeros, 0x33) and XamUserLogon(saved_xuids, 0x31): li r5,0; li r4,flags; addi r3,r1,N; bl
+    logon_sites: List[int] = []
+    for flags in (0x33, 0x31):
+        found = [
+            va
+            for va in range(tsec["va"] + 12, tsec["va"] + tsec["vsize"] - 3, 4)
+            if _bl_target(va, read_u32(va)) == logon_va
+            and read_u32(va - 8) == 0x38800000 | flags
+            and read_u32(va - 12) == 0x38A00000
+        ]
+        if len(found) != 1:
+            raise ValueError(f"Expected one XamUserLogon(0x{flags:X}) call, found {len(found)}")
+        logon_sites.append(found[0])
+
     # Guard against already-patched binaries even if XMountUtilityDrive stubbed separately
     tramp_va = xmud + 8
     if _bl_target(hook_bl_va, hook_orig) == tramp_va:
@@ -454,8 +482,26 @@ def discover_patch_sites(
     end_b_va = tramp_va + len(tramp_words) * 4
     tramp_words.append((_ppc_branch(end_b_va, hook_tgt_va, link=False), f"b 0x{hook_tgt_va:08X} (continue boot)"))
 
-    if len(tramp_words) * 4 > 0x200:
-        raise ValueError(f"Trampoline size {len(tramp_words) * 4}B exceeds XMountUtilityDrive body budget")
+    # XeFu signs every profile out (XamUserLogon(zeros, 0x33)) and back in (XamUserLogon(saved, 0x31)), which pops the
+    # "signed out" notification. Route both calls through a gate that returns early when LaunchData asks for it.
+    gate_va = tramp_va + len(tramp_words) * 4
+    flag_va = ld_buf_va + LD_HIDE_SIGNOUT
+    gate_words: List[Tuple[int, str]] = [
+        (_ppc_load_addr(11, flag_va)[0], "lis r11, LaunchData.hide_signout@ha"),
+        (0x816B0000 | (flag_va & 0xFFFF), "lwz r11, LaunchData.hide_signout@l(r11)"),
+        (0x280B0000, "cmplwi cr0, r11, 0"),
+        (0x4C820020, "bnelr (keep profiles signed in)"),
+        (_ppc_branch(gate_va + 16, logon_va), "b XamUserLogon"),
+    ]
+
+    if (len(tramp_words) + len(gate_words)) * 4 > 0x200:
+        raise ValueError("Trampoline + sign-out gate exceed XMountUtilityDrive body budget")
+
+    for i, (new_word, desc) in enumerate(gate_words):
+        va = gate_va + i * 4
+        patches.append((va, read_u32(va), new_word, f"gate: {desc}"))
+    for va, desc in zip(logon_sites, ("sign-out", "sign-in")):
+        patches.append((va, read_u32(va), _ppc_branch(va, gate_va, link=True), f"bl gate ({desc})"))
 
     for i, (new_word, desc) in enumerate(tramp_words):
         va = tramp_va + i * 4
@@ -500,6 +546,91 @@ def apply_patches(raw_xex: bytes, force_mount_d: bool = False) -> Tuple[bytes, b
     out_xex = xex_lib.repack_basic_xex(raw_xex, patched_image)
     xex_lib.verify_xex(out_xex, expected_image=patched_image)
     return orig_image, patched_image, out_xex
+
+
+def discover_boot_logo_sites(xex: xex_lib.XexImage, img: bytes) -> List[Tuple[int, int, int, str]]:
+    """Return verified patches that turn xbox.xex into a USB boot-logo stage (logo -> XeFu chosen by the launcher)."""
+    base = xex.base_address
+
+    def read_u32(va: int) -> int:
+        return struct.unpack_from(">I", img, va - base)[0]
+
+    if base != 0x82000000 or len(img) < 0x52000:
+        raise ValueError("Unsupported xbox.xex")
+    imps = xex.parse_imports(img)
+    thunks = {
+        (lib, ord_num): va for lib, entries in imps.items() for va, kind, ord_num in entries if kind == 1
+    }
+    try:
+        rtl_init = thunks[("xboxkrnl.exe", 0x12C)]
+        ob_create = thunks[("xboxkrnl.exe", 0x103)]
+        ob_delete = thunks[("xboxkrnl.exe", 0x104)]
+        set_ld = thunks[("xam.xex", 0x1A6)]
+        launch_ex = thunks[("xam.xex", 0x1A5)]
+    except KeyError as exc:
+        raise ValueError(f"Unsupported xbox.xex (missing import {exc})") from exc
+    off_link_x = img.find(b"\\??\\X:\x00")
+    if off_link_x < 0:
+        raise ValueError("Unsupported xbox.xex (missing X: link name)")
+
+    # Signature checks on the instructions around every patched spot of the known build
+    expected_words = {
+        0x82021354: 0x2F030000,  # cmpwi cr6, r3, 0
+        0x82021520: 0x807A0004,  # lwz r3, 4(r26): keep the logo frame on screen
+        0x8202153C: 0x7F63DB78,  # mr r3, r27 (LaunchData)
+    }
+    expected_calls = {
+        0x82021588: 0x82020750,  # link X:/Y: to the internal disk
+        0x82021340: 0x82021100,  # read the XBE title and pick a XeFu
+        0x8202154C: set_ld,
+        0x8202156C: launch_ex,
+    }
+    if any(read_u32(va) != w for va, w in expected_words.items()) or any(
+        _bl_target(va, read_u32(va)) != t for va, t in expected_calls.items()
+    ):
+        raise ValueError("Unsupported or already patched xbox.xex")
+
+    new: List[Tuple[int, int, str]] = [
+        (0x82021588, 0x38600000, "li r3, 0 (skip X:/Y: links to the internal disk)"),
+        (0x82021544, 0x60000000, "nop (keep launcher's LaunchData+0x08)"),
+        (0x82021548, 0x60000000, "nop (keep launcher's LaunchData+0x0C region flags)"),
+        (0x82021564, 0x387B0000 | LD_XEFU_PATH, "addi r3, r27, LD_XEFU_PATH"),
+        (0x82021568, 0x38C00000, "li r6, 0 (launch flags)"),
+    ]
+    # Replace title lookup, Xbox Live checks and dialogs: point X: at the USB, then go straight to the launch
+    va = 0x82021340
+
+    def emit(word: int, desc: str) -> None:
+        nonlocal va
+        new.append((va, word, desc))
+        va += 4
+
+    emit(0x38610058, "addi r3, r1, 0x58 (target)")
+    emit(0x389B0000 | LD_X_TARGET, "addi r4, r27, LD_X_TARGET")
+    emit(_ppc_branch(va, rtl_init, link=True), "bl RtlInitAnsiString")
+    emit(0x38610050, "addi r3, r1, 0x50 (link)")
+    for w in _ppc_load_addr(4, base + off_link_x):
+        emit(w, "load link name X:")
+    emit(_ppc_branch(va, rtl_init, link=True), "bl RtlInitAnsiString")
+    emit(0x38610050, "addi r3, r1, 0x50")
+    emit(_ppc_branch(va, ob_delete, link=True), "bl ObDeleteSymbolicLink(X:)")
+    emit(0x38610050, "addi r3, r1, 0x50")
+    emit(0x38810058, "addi r4, r1, 0x58")
+    emit(_ppc_branch(va, ob_create, link=True), "bl ObCreateSymbolicLink(X:)")
+    emit(0x3BA00001, "li r29, 1 (LaunchData valid)")
+    emit(_ppc_branch(va, 0x82021520), "b keep-logo-and-launch")
+    return [(site, read_u32(site), word, desc) for site, word, desc in new]
+
+
+def patch_boot_logo(raw_xex: bytes) -> bytes:
+    """Patch the pack's xbox.xex so it shows the Xbox logo from USB and then launches the packaged XeFu."""
+    xex = xex_lib.XexImage(raw_xex)
+    patched = bytearray(xex.decompress_image())
+    for va, _, word, _ in discover_boot_logo_sites(xex, bytes(patched)):
+        struct.pack_into(">I", patched, va - xex.base_address, word)
+    out_xex = xex_lib.repack_basic_xex(raw_xex, bytes(patched))
+    xex_lib.verify_xex(out_xex, expected_image=bytes(patched))
+    return out_xex
 
 
 def main() -> int:

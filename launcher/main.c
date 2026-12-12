@@ -14,6 +14,9 @@
 
 enum {
 	LAUNCH_DATA_BYTES = 1020,
+	LAUNCH_HIDE_SIGNOUT_OFFSET = 0x010, // read by the sign-out gate in tools/patch_xefu.py
+	LAUNCH_XEFU_PATH_OFFSET = 0x018, // XeFu path read by the patched xbox.xex
+	LAUNCH_XEFU_PATH_BYTES = 0x28,
 	LAUNCH_X_OFFSET = 0x040,
 	LAUNCH_Y_OFFSET = 0x0D0,
 	LAUNCH_CACHE_OFFSET = 0x160,
@@ -31,7 +34,8 @@ typedef struct {
 	char xefutitle[128];
 	char xbe[128];
 	char launch_mode[32];
-	uint32_t skip_logo;
+	uint32_t show_logo;
+	uint32_t hide_signout;
 	uint32_t region_flags;
 } Config;
 
@@ -75,6 +79,8 @@ static void load_config(Config *cfg)
 	else
 		snprintf(cfg->xefu, sizeof(cfg->xefu), "xefu7.xex");
 	snprintf(cfg->xbe, sizeof(cfg->xbe), "default.xbe");
+	cfg->show_logo = 1;
+	cfg->hide_signout = 1;
 
 	FILE *f = fopen("game:/xefu_usb.ini", "r");
 	if (!f)
@@ -104,8 +110,10 @@ static void load_config(Config *cfg)
 			snprintf(cfg->xbe, sizeof(cfg->xbe), "%s", val);
 		else if (strcmp(key, "launch_mode") == 0)
 			snprintf(cfg->launch_mode, sizeof(cfg->launch_mode), "%s", val);
-		else if (strcmp(key, "skip_logo") == 0)
-			cfg->skip_logo = (uint32_t)strtoul(val, NULL, 0);
+		else if (strcmp(key, "show_logo") == 0)
+			cfg->show_logo = (uint32_t)strtoul(val, NULL, 0);
+		else if (strcmp(key, "hide_signout") == 0)
+			cfg->hide_signout = (uint32_t)strtoul(val, NULL, 0);
 		else if (strcmp(key, "region_flags") == 0)
 			cfg->region_flags = (uint32_t)strtoul(val, NULL, 0);
 	}
@@ -191,7 +199,7 @@ static void write_be32(uint8_t *dst, uint32_t val)
 
 int main(void)
 {
-	xsdk_log_write("xefu_usb: starting build=3 (image=%s)", ExLoadedImageName ? ExLoadedImageName : "<null>");
+	xsdk_log_write("xefu_usb: starting build=4 (image=%s)", ExLoadedImageName ? ExLoadedImageName : "<null>");
 
 	char base_dir[PATH_BUF_BYTES];
 	if (!extract_base_dir(base_dir, sizeof(base_dir)))
@@ -200,8 +208,9 @@ int main(void)
 	Config cfg;
 	load_config(&cfg);
 	resolve_xefutitle(&cfg);
-	xsdk_log_write("xefu_usb: config xefu=%s xefutitle=%s xbe=%s skip_logo=%u region_flags=0x%08X",
-		cfg.xefu, cfg.xefutitle[0] ? cfg.xefutitle : "<none>", cfg.xbe, (unsigned)cfg.skip_logo, (unsigned)cfg.region_flags);
+	xsdk_log_write("xefu_usb: config xefu=%s xefutitle=%s xbe=%s show_logo=%u hide_signout=%u region_flags=0x%08X",
+		cfg.xefu, cfg.xefutitle[0] ? cfg.xefutitle : "<none>", cfg.xbe, (unsigned)cfg.show_logo,
+		(unsigned)cfg.hide_signout, (unsigned)cfg.region_flags);
 
 	// Ensure writable save & cache directories exist on the USB/base folder.
 	ensure_dir("game:/xbox1");
@@ -269,11 +278,27 @@ int main(void)
 		return 1;
 	}
 
+	// With the logo, the patched xbox.xex runs first, draws it and launches the XeFu stored in LaunchData.
+	bool use_logo = cfg.show_logo != 0;
+	if (use_logo && !file_exists("game:/hddx/Compatibility/xbox_logo.xex")) {
+		xsdk_log_write("xefu_usb: xbox_logo.xex not found, starting without logo");
+		use_logo = false;
+	}
+	if (use_logo && strlen(xefu_launch_path) + 1 > LAUNCH_XEFU_PATH_BYTES) {
+		xsdk_log_write("xefu_usb: XeFu file name too long for the logo stage, starting without logo");
+		use_logo = false;
+	}
+
 	uint8_t launch_data[LAUNCH_DATA_BYTES];
 	memset(launch_data, 0, sizeof(launch_data));
-	write_be32(launch_data + 0x00, 1);
-	write_be32(launch_data + 0x08, cfg.skip_logo ? 2U : 0U);
+	write_be32(launch_data + 0x00, use_logo ? 0U : 1U); // 0 = boot request for xbox.xex, 1 = ready for XeFu
+	write_be32(launch_data + 0x08, cfg.hide_signout ? 2U : 0U); // 2 = XeFu skips its Xbox Live sign-in
 	write_be32(launch_data + 0x0C, cfg.region_flags);
+	write_be32(launch_data + LAUNCH_HIDE_SIGNOUT_OFFSET, cfg.hide_signout);
+	if (use_logo) {
+		memcpy(launch_data + LAUNCH_XEFU_PATH_OFFSET, xefu_launch_path, strlen(xefu_launch_path) + 1);
+		snprintf(xefu_launch_path, sizeof(xefu_launch_path), "X:\\xbox_logo.xex");
+	}
 	memcpy(launch_data + LAUNCH_X_OFFSET, target_x, x_len + 1);
 	memcpy(launch_data + LAUNCH_Y_OFFSET, base_dir, y_len + 1);
 	memcpy(launch_data + LAUNCH_CACHE_OFFSET, target_cache, cache_len + 1);

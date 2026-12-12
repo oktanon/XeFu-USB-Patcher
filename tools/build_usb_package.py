@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import struct
 import sys
 import tempfile
 import threading
@@ -84,7 +85,8 @@ def build_package(
     aurora_customize: bool = True,
     xbe_override: Optional[str] = None,
     custom_config_bin: Optional[Path] = None,
-    skip_logo: bool = False,
+    show_logo: bool = True,
+    hide_signout: bool = True,
     force_mount_d: bool = False,
     net_log_target: Optional[str] = None,
     progress_cb: Optional[game_loader.ProgressCallback] = None,
@@ -209,6 +211,20 @@ def build_package(
             game_out.mkdir(parents=True, exist_ok=True)
             shutil.copy2(src_title_dll, game_out / profile.dest_xefutitle)
 
+        # Always ship the logo stage when possible so show_logo can be toggled later from xefu_usb.ini
+        logo_out = compat_out / patch_xefu.BOOT_LOGO_FILENAME
+        logo_out.unlink(missing_ok=True)
+        logo_ready = False
+        src_logo = compat_src / "xbox.xex"
+        if src_logo.is_file():
+            try:
+                logo_out.write_bytes(patch_xefu.patch_boot_logo(src_logo.read_bytes()))
+                logo_ready = True
+            except (ValueError, IndexError, struct.error) as exc:
+                log(f"      Aviso: no se pudo preparar el logo de Xbox ({exc}). El juego arrancará sin logo.")
+        else:
+            log("      Aviso: el pack no incluye xbox.xex. El juego arrancará sin el logo de Xbox.")
+
         for subdir in ("Configs", "dash"):
             src_sub = compat_src / subdir
             if src_sub.is_dir():
@@ -247,7 +263,8 @@ def build_package(
         f"xefu={profile.filename}\n"
         f"xefutitle={ini_xefutitle}\n"
         f"xbe={detected_xbe_name}\n"
-        f"skip_logo={1 if skip_logo else 0}\n"
+        f"show_logo={1 if show_logo and logo_ready else 0}\n"
+        f"hide_signout={1 if hide_signout else 0}\n"
         "region_flags=0\n"
     )
     (final_out / "xefu_usb.ini").write_text(ini_text, encoding="utf-8")
@@ -310,7 +327,12 @@ def main() -> int:
     parser.add_argument("--no-aurora-meta", action="store_true", help="No modificar título/TitleID de default.xex")
     parser.add_argument("--xbe", default=None, help="Nombre del .xbe dentro de game/ (default: autodetectar)")
     parser.add_argument("--custom-config", type=Path, default=None, help="Archivo .bin de config para Configs\\")
-    parser.add_argument("--skip-logo", action="store_true", help="Saltar el logo inicial de Xbox")
+    parser.add_argument("--no-logo", action="store_true", help="No mostrar el logo de Xbox al arrancar (show_logo=0)")
+    parser.add_argument(
+        "--keep-signout-message",
+        action="store_true",
+        help="Dejar que XeFu cierre y reabra la sesión del perfil, con su mensaje (hide_signout=0)",
+    )
     parser.add_argument("--force-mount-d", action="store_true", help="Forzar montaje D: en XeFu")
     parser.add_argument("--net-log", default=None, help="IP PUERTO para net_log.txt (ej. '192.168.0.10 7370')")
     args = parser.parse_args()
@@ -326,7 +348,8 @@ def main() -> int:
         aurora_customize=not args.no_aurora_meta,
         xbe_override=args.xbe,
         custom_config_bin=args.custom_config,
-        skip_logo=args.skip_logo,
+        show_logo=not args.no_logo,
+        hide_signout=not args.keep_signout_message,
         force_mount_d=args.force_mount_d,
         net_log_target=args.net_log,
     )

@@ -122,10 +122,24 @@ Saves stay on the USB drive, inside each game's folder, under **`xbox1\`**. Some
 ## Common Problems
 
 **The Xbox logo doesn't appear at startup.**
-This is normal. The launcher opens XeFu directly and skips the program that usually shows that animation.
+Check that `xefu_usb.ini` says `show_logo=1` and that `hddx\Compatibility\xbox_logo.xex` exists. That file is created from your pack's `xbox.xex` when you build the package. If the pack doesn't include it, the game starts without the logo.
+
+**The game doesn't start with the logo enabled.**
+Set `show_logo=0` in `xefu_usb.ini` to open XeFu directly.
 
 **A message says the profile was signed out.**
-You can ignore it: the profile is still signed in, and the game plays and saves as usual.
+You can ignore it: the profile is still signed in. To hide it, rebuild the package with the latest version and keep `hide_signout=1` in `xefu_usb.ini`.
+
+### `xefu_usb.ini` Options
+
+The file is next to `default.xex`. You can edit it with Notepad without rebuilding the package:
+
+| Option | Value | Effect |
+| --- | --- | --- |
+| `show_logo` | `1` / `0` | Shows or skips the original Xbox logo |
+| `hide_signout` | `1` / `0` | Hides or allows the signed-out message |
+
+You choose the initial values in **Advanced options** when building the package.
 
 ### How to report a problem
 
@@ -149,6 +163,7 @@ Don't upload game or XeFu files.
 1. A clean-room Xbox 360 launcher (`assets/default.xex`, built from [`launcher/main.c`](launcher/main.c) with MIT-licensed **xsdk**) that redirects `\??\X:`, `\??\Y:`, and `\??\cache:` to your USB folder and boots XeFu with `XamLoaderLaunchTitleEx`.
 2. A dynamic PowerPC binary patcher ([`tools/patch_xefu.py`](tools/patch_xefu.py)) that removes `HddX` symbolic-link overwrites and stubs `XMountUtilityDrive` (avoiding raw `\Device\Harddisk0\partition0` offset `0x800` writes), then repacks a valid SHA-1 verified `XEX2`.
    It also makes XeFu turn hypervisor page protection back on at startup (freeboot syscall 0, op 3). xeBuild images run with it off, which makes XeFu crash on its first user-mode instruction. DashLaunch only re-enables it for XEXs launched from `HddX` (`\Device\Harddisk0\SystemPartition\Compatibility`). Protection then stays on until you reboot, so reboot the console if some homebrew misbehaves after playing.
+   It also cancels the profile sign-out and sign-in (`XamUserLogon`) when `hide_signout=1`, and patches `xbox.xex` to show the logo and open the chosen XeFu from USB (`show_logo=1`).
 3. A bilingual (**English / Español**) CustomTkinter desktop GUI ([`gui/app.py`](gui/app.py)) with built-in **XDVDFS** (`.iso` / `.xiso`), **`.zip`**, **`.7z`**, and **unpacked folder** extraction, Windows USB drive detection, community `Configs\` matching, **ConsoleMods compatibility indicator & auto-recommended XeFu** (across all 13 XeFu variants), and Aurora Title Name / Title ID injection.
 
 ## Generated USB Output Layout
@@ -158,11 +173,12 @@ Each packaged game is completely self-contained:
 ```text
 Usb0:\BC\<Game Name>\
 ├── default.xex                  (customized with the game's Title & Title ID for Aurora)
-├── xefu_usb.ini                 (xefu=, xefutitle=, xbe=, skip_logo=, region_flags=)
+├── xefu_usb.ini                 (xefu=, xefutitle=, xbe=, show_logo=, hide_signout=, region_flags=)
 ├── hddx\
 │   └── Compatibility\
 │       ├── config_loader_xefu7.xex   (patched for USB, SHA-1 verified)
 │       ├── xefutitle7.xex            (or xefutitle.xex for 2019/2021 builds)
+│       ├── xbox_logo.xex             (patched xbox.xex: shows the logo and opens XeFu)
 │       ├── Configs\
 │       └── dash\
 ├── xbox1\                       (saved games)

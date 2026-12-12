@@ -122,10 +122,24 @@ Las partidas quedan en el USB, dentro de la carpeta de cada juego, en **`xbox1\`
 ## Problemas frecuentes
 
 **No aparece el logo de Xbox al arrancar.**
-Es normal. El lanzador abre XeFu directamente y se saltea el programa que normalmente muestra esa animación.
+Fijate que `xefu_usb.ini` diga `show_logo=1` y que exista `hddx\Compatibility\xbox_logo.xex`. Ese archivo se crea al armar el paquete a partir del `xbox.xex` de tu pack. Si el pack no lo trae, el juego arranca sin logo.
+
+**El juego no arranca con el logo activado.**
+Poné `show_logo=0` en `xefu_usb.ini` para abrir XeFu directamente.
 
 **Aparece un mensaje de que se cerró la sesión del perfil.**
-Podés ignorarlo: el perfil sigue iniciado, y el juego se puede jugar y guardar igual.
+Podés ignorarlo: el perfil sigue iniciado. Para ocultarlo, volvé a armar el paquete con la última versión y dejá `hide_signout=1` en `xefu_usb.ini`.
+
+### Opciones de `xefu_usb.ini`
+
+Está al lado de `default.xex`. Podés editarlo con el Bloc de notas sin volver a armar el paquete:
+
+| Opción | Valor | Efecto |
+| --- | --- | --- |
+| `show_logo` | `1` / `0` | Muestra o saltea el logo de la Xbox original |
+| `hide_signout` | `1` / `0` | Oculta o permite el mensaje de cierre de sesión |
+
+Los valores iniciales se eligen en **Opciones avanzadas** al armar el paquete.
 
 ### Cómo reportar un fallo
 
@@ -149,6 +163,7 @@ No subas archivos del juego ni de XeFu.
 1. Un lanzador clean-room para Xbox 360 (`assets/default.xex`, compilado desde [`launcher/main.c`](launcher/main.c) con **xsdk** bajo licencia MIT) que redirige `\??\X:`, `\??\Y:` y `\??\cache:` hacia tu carpeta USB y arranca XeFu mediante `XamLoaderLaunchTitleEx`.
 2. Un parcheador PowerPC dinámico ([`tools/patch_xefu.py`](tools/patch_xefu.py)) que anula la sobrescritura de rutas fijas hacia `HddX` y desactiva `XMountUtilityDrive` (evitando escrituras en crudo sobre `\Device\Harddisk0\partition0` offset `0x800`), reempaquetando un `XEX2` con cadenas SHA-1 verificadas.
    También hace que XeFu reactive al arrancar la protección de páginas del hipervisor (syscall 0 de freeboot, op 3). Las imágenes de xeBuild la dejan apagada y eso hace crashear a XeFu en su primera instrucción en modo usuario. DashLaunch solo la reactiva para XEX lanzados desde `HddX` (`\Device\Harddisk0\SystemPartition\Compatibility`). Queda activa hasta reiniciar, así que reiniciá la consola si algún homebrew anda mal después de jugar.
+   Además anula el cierre y reinicio de sesión del perfil (`XamUserLogon`) cuando `hide_signout=1`, y parchea `xbox.xex` para que muestre el logo y abra el XeFu elegido desde el USB (`show_logo=1`).
 3. Una interfaz gráfica bilingüe (**Español / English**) en CustomTkinter ([`gui/app.py`](gui/app.py)) con extractor **XDVDFS** nativo en Python (`.iso` / `.xiso`), soporte `.zip` / `.7z` y carpetas descomprimidas, detección de USB en Windows, verificación de `Configs\`, **indicador de compatibilidad ConsoleMods con recomendación automática de XeFu** (13 variantes soportadas) e inyección automática de Título y Title ID en `default.xex` para Aurora.
 
 ## Estructura generada para el USB
@@ -158,11 +173,12 @@ Cada juego queda totalmente autocontenido:
 ```text
 Usb0:\BC\<Nombre del Juego>\
 ├── default.xex                  (con Título y Title ID del juego inyectados para Aurora)
-├── xefu_usb.ini                 (xefu=, xefutitle=, xbe=, skip_logo=, region_flags=)
+├── xefu_usb.ini                 (xefu=, xefutitle=, xbe=, show_logo=, hide_signout=, region_flags=)
 ├── hddx\
 │   └── Compatibility\
 │       ├── config_loader_xefu7.xex   (parcheado para USB, SHA-1 verificado)
 │       ├── xefutitle7.xex            (o xefutitle.xex para 2019/2021)
+│       ├── xbox_logo.xex             (xbox.xex parcheado: muestra el logo y abre XeFu)
 │       ├── Configs\
 │       └── dash\
 ├── xbox1\                       (partidas guardadas)

@@ -120,7 +120,8 @@ class XefuUsbApp(ctk.CTk):
             "output_dir": str(ROOT_DIR / "build" / "usb_out"),
             "create_subfolder": True,
             "aurora_customize": True,
-            "skip_logo": False,
+            "show_logo": True,
+            "hide_signout": True,
             "force_mount_d": False,
             "net_log": "",
         }
@@ -144,7 +145,8 @@ class XefuUsbApp(ctk.CTk):
             "output_dir": self.output_dir_var.get().strip(),
             "create_subfolder": bool(self.subfolder_var.get()),
             "aurora_customize": bool(self.aurora_meta_var.get()),
-            "skip_logo": bool(self.skip_logo_var.get()),
+            "show_logo": bool(self.show_logo_var.get()),
+            "hide_signout": bool(self.hide_signout_var.get()),
             "force_mount_d": bool(self.force_d_var.get()),
             "net_log": self.net_log_var.get().strip(),
         }
@@ -406,25 +408,29 @@ class XefuUsbApp(ctk.CTk):
         self.aurora_meta_chk = ctk.CTkCheckBox(self.adv_frame, text="", variable=self.aurora_meta_var)
         self.aurora_meta_chk.grid(row=0, column=0, columnspan=2, sticky="w", padx=14, pady=(10, 4))
 
-        self.skip_logo_var = ctk.BooleanVar(value=bool(self.settings.get("skip_logo", False)))
-        self.skip_logo_chk = ctk.CTkCheckBox(self.adv_frame, text="", variable=self.skip_logo_var)
-        self.skip_logo_chk.grid(row=1, column=0, columnspan=2, sticky="w", padx=14, pady=4)
+        self.show_logo_var = ctk.BooleanVar(value=bool(self.settings.get("show_logo", True)))
+        self.show_logo_chk = ctk.CTkCheckBox(self.adv_frame, text="", variable=self.show_logo_var)
+        self.show_logo_chk.grid(row=1, column=0, columnspan=2, sticky="w", padx=14, pady=4)
+
+        self.hide_signout_var = ctk.BooleanVar(value=bool(self.settings.get("hide_signout", True)))
+        self.hide_signout_chk = ctk.CTkCheckBox(self.adv_frame, text="", variable=self.hide_signout_var)
+        self.hide_signout_chk.grid(row=2, column=0, columnspan=2, sticky="w", padx=14, pady=4)
 
         self.force_d_var = ctk.BooleanVar(value=bool(self.settings.get("force_mount_d", False)))
         self.force_d_chk = ctk.CTkCheckBox(self.adv_frame, text="", variable=self.force_d_var)
-        self.force_d_chk.grid(row=2, column=0, columnspan=2, sticky="w", padx=14, pady=4)
+        self.force_d_chk.grid(row=3, column=0, columnspan=2, sticky="w", padx=14, pady=4)
 
         self.net_log_lbl = ctk.CTkLabel(self.adv_frame, text="")
-        self.net_log_lbl.grid(row=3, column=0, sticky="w", padx=14, pady=4)
+        self.net_log_lbl.grid(row=4, column=0, sticky="w", padx=14, pady=4)
         self.net_log_var = ctk.StringVar(value=str(self.settings.get("net_log", "")))
         self.net_log_entry = ctk.CTkEntry(self.adv_frame, textvariable=self.net_log_var)
-        self.net_log_entry.grid(row=3, column=1, sticky="ew", padx=(4, 14), pady=4)
+        self.net_log_entry.grid(row=4, column=1, sticky="ew", padx=(4, 14), pady=4)
 
         self.xbe_lbl = ctk.CTkLabel(self.adv_frame, text="")
-        self.xbe_lbl.grid(row=4, column=0, sticky="w", padx=14, pady=(4, 10))
+        self.xbe_lbl.grid(row=5, column=0, sticky="w", padx=14, pady=(4, 10))
         self.xbe_override_var = ctk.StringVar(value="")
         ctk.CTkEntry(self.adv_frame, textvariable=self.xbe_override_var, placeholder_text="default.xbe").grid(
-            row=4, column=1, sticky="ew", padx=(4, 14), pady=(4, 10)
+            row=5, column=1, sticky="ew", padx=(4, 14), pady=(4, 10)
         )
 
         # === LOG SECTION ===
@@ -520,7 +526,8 @@ class XefuUsbApp(ctk.CTk):
 
         self.adv_toggle_btn.configure(text=self._tr("adv_hide" if self.advanced_visible else "adv_show"))
         self.aurora_meta_chk.configure(text=self._tr("chk_aurora_meta"))
-        self.skip_logo_chk.configure(text=self._tr("chk_skip_logo"))
+        self.show_logo_chk.configure(text=self._tr("chk_show_logo"))
+        self.hide_signout_chk.configure(text=self._tr("chk_hide_signout"))
         self.force_d_chk.configure(text=self._tr("chk_force_d"))
         self.net_log_lbl.configure(text=self._tr("net_log_lbl"))
         self.net_log_entry.configure(placeholder_text=self._tr("net_log_ph"))
@@ -1190,7 +1197,8 @@ class XefuUsbApp(ctk.CTk):
             "aurora_customize": bool(self.aurora_meta_var.get()),
             "xbe_override": self.xbe_override_var.get().strip() or None,
             "custom_config_bin": custom_cfg,
-            "skip_logo": bool(self.skip_logo_var.get()),
+            "show_logo": bool(self.show_logo_var.get()),
+            "hide_signout": bool(self.hide_signout_var.get()),
             "force_mount_d": bool(self.force_d_var.get()),
             "net_log_target": self.net_log_var.get().strip() or None,
         }
