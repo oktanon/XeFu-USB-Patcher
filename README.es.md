@@ -84,6 +84,18 @@ También podés dejar el pack en cualquier otro lugar, como carpeta, `.zip` o `.
 
 ---
 
+## Versión web (beta, sin instalar nada)
+
+También hay una versión que funciona entera en el navegador: **<https://oktanon.github.io/XeFu-USB-Patcher/>**.
+
+- Elegí tu carpeta `Compatibility` y tu juego (`.iso`/`.xiso` o carpeta descomprimida). No hace falta extraer la ISO antes: Windows y 7-Zip solo ven la partición de video de las ISO Redump, pero la página lee la partición del juego.
+- Elegí qué generar: el paquete completo, el paquete sin el juego o **solo los archivos del juego extraídos de la ISO**.
+- Elegí dónde: directo **en una carpeta** (tu pendrive o cualquier carpeta de la PC, solo Chrome/Edge) o **en un `.zip`** que después descomprimís en el USB. El `.zip` funciona en todos los navegadores, incluido Firefox, y se escribe a medida que se genera, así que ni un juego de 8 GB tiene que entrar en memoria.
+- No se sube nada. Tus archivos de XeFu y tu juego se procesan en tu propia PC; la página solo descarga su motor de Python ([Pyodide](https://pyodide.org)) la primera vez.
+- La beta todavía no lee juegos en `.zip`/`.7z` ni muestra el asistente de compatibilidad. Para eso usá la app de escritorio.
+
+Para probarla en tu PC: `python tools/build_web.py --serve` y abrí <http://127.0.0.1:8000>.
+
 ## Juegos probados en consola
 
 Probados desde USB en una Xbox 360 E con RGH:

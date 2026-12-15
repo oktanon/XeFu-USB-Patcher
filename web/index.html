@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>XeFu-USB-Patcher Web</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header>
+    <h1>XeFu-USB-Patcher <span class="tag">Web · beta</span></h1>
+    <p data-i18n="subtitle"></p>
+    <label class="lang">
+      <span data-i18n="language"></span>
+      <select id="lang">
+        <option value="es">Español</option>
+        <option value="en">English</option>
+      </select>
+    </label>
+  </header>
+
+  <main>
+    <p class="note" data-i18n="privacy"></p>
+    <p class="warn" id="browser-warning" hidden data-i18n="browserWarning"></p>
+
+    <section>
+      <h2><span class="step">1</span> <span data-i18n="packTitle"></span></h2>
+      <p class="hint" data-i18n="packHint"></p>
+      <div class="row">
+        <button type="button" id="pick-pack" data-i18n="pickFolder"></button>
+        <input type="file" id="pack-input" webkitdirectory hidden>
+        <output id="pack-status" class="status"></output>
+      </div>
+    </section>
+
+    <section>
+      <h2><span class="step">2</span> <span data-i18n="gameTitle"></span></h2>
+      <p class="hint" data-i18n="gameHint"></p>
+      <div class="row">
+        <button type="button" id="pick-game-iso" data-i18n="pickIso"></button>
+        <button type="button" id="pick-game-folder" data-i18n="pickFolder"></button>
+        <input type="file" id="game-iso-input" accept=".iso,.xiso" hidden>
+        <input type="file" id="game-folder-input" webkitdirectory hidden>
+      </div>
+      <dl id="game-info" class="info" hidden></dl>
+    </section>
+
+    <section>
+      <h2><span class="step">3</span> <span data-i18n="optionsTitle"></span></h2>
+      <div class="grid">
+        <label for="profile" data-i18n="xefuLabel"></label>
+        <select id="profile" disabled></select>
+        <p id="profile-desc" class="hint span2"></p>
+
+        <label for="title" data-i18n="titleLabel"></label>
+        <input id="title" type="text" maxlength="60" autocomplete="off">
+      </div>
+      <fieldset>
+        <legend data-i18n="advanced"></legend>
+        <label><input type="checkbox" id="opt-subfolder" checked> <span data-i18n="optSubfolder"></span></label>
+        <label><input type="checkbox" id="opt-aurora" checked> <span data-i18n="optAurora"></span></label>
+        <label><input type="checkbox" id="opt-logo" checked> <span data-i18n="optLogo"></span></label>
+        <label><input type="checkbox" id="opt-signout" checked> <span data-i18n="optSignout"></span></label>
+        <label><input type="checkbox" id="opt-mountd"> <span data-i18n="optMountD"></span></label>
+      </fieldset>
+    </section>
+
+    <section>
+      <h2><span class="step">4</span> <span data-i18n="buildTitle"></span></h2>
+      <fieldset class="choices">
+        <legend data-i18n="whatLegend"></legend>
+        <label><input type="radio" name="mode" value="full" checked> <span data-i18n="modeFull"></span></label>
+        <label><input type="radio" name="mode" value="nogame"> <span data-i18n="modeNoGame"></span></label>
+        <label><input type="radio" name="mode" value="extract"> <span data-i18n="modeExtract"></span></label>
+      </fieldset>
+      <fieldset class="choices">
+        <legend data-i18n="whereLegend"></legend>
+        <label><input type="radio" name="dest" value="folder" id="dest-folder" checked> <span data-i18n="destFolder"></span></label>
+        <label><input type="radio" name="dest" value="zip" id="dest-zip"> <span data-i18n="destZip"></span></label>
+      </fieldset>
+      <p class="hint" id="build-hint"></p>
+      <div class="row">
+        <button type="button" id="build" class="primary" disabled data-i18n="build"></button>
+        <button type="button" id="cancel" hidden data-i18n="cancel"></button>
+      </div>
+      <progress id="progress" max="1" value="0" hidden></progress>
+      <p id="progress-label" class="hint" aria-live="polite"></p>
+      <pre id="log" aria-live="polite"></pre>
+    </section>
+  </main>
+
+  <footer>
+    <p data-i18n="legal"></p>
+    <p><span id="engine-status" data-i18n="engineLoading"></span></p>
+  </footer>
+</body>
+</html>

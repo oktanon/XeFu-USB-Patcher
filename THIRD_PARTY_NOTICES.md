@@ -88,3 +88,7 @@ When running the GUI, XeFu-USB-Patcher can optionally download and locally cache
 - **MobCat's Original Xbox Title ID Database & GitHub JSON Mirror (`portellam/xbox-and-xbox-360-title-data`)**  
   - Source: <https://github.com/portellam/xbox-and-xbox-360-title-data>  
   - Used only at runtime to populate the local compatibility cache (`data/`) and cross-reference `default.xbe` Title IDs.
+
+## Pyodide (web version)
+
+The web version under [`web/`](web/) loads **Pyodide** (Mozilla Public License 2.0, <https://github.com/pyodide/pyodide>) from the jsDelivr CDN at runtime to run `tools/patch_xefu.py` and `tools/xex_lib.py` in the browser. Pyodide is not redistributed in this repository.
