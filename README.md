@@ -92,7 +92,8 @@ There is also a version that runs entirely in the browser: **<https://oktanon.gi
 - Choose what to build: the full package, the package without the game, or **only the game files extracted from the ISO**.
 - Choose where: straight **into a folder** (your USB drive or any folder on the PC, Chrome/Edge only), or **into a `.zip`** you extract to the USB drive later. The `.zip` works in every browser, Firefox included, and is written as it's built, so even an 8 GB game never has to fit in memory.
 - Nothing is uploaded. Your XeFu files and your game are processed on your own PC; the page only downloads its Python engine ([Pyodide](https://pyodide.org)) the first time.
-- The beta doesn't read `.zip`/`.7z` games yet and doesn't show the compatibility advisor. Use the desktop app for those.
+- Like the desktop app, it looks the game up in the ConsoleMods compatibility list and auto-selects the recommended XeFu version.
+- The beta doesn't read `.zip`/`.7z` games yet. Use the desktop app for those.
 
 To try it locally: `python tools/build_web.py --serve`, then open <http://127.0.0.1:8000>.
 

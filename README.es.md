@@ -92,7 +92,8 @@ También hay una versión que funciona entera en el navegador: **<https://oktano
 - Elegí qué generar: el paquete completo, el paquete sin el juego o **solo los archivos del juego extraídos de la ISO**.
 - Elegí dónde: directo **en una carpeta** (tu pendrive o cualquier carpeta de la PC, solo Chrome/Edge) o **en un `.zip`** que después descomprimís en el USB. El `.zip` funciona en todos los navegadores, incluido Firefox, y se escribe a medida que se genera, así que ni un juego de 8 GB tiene que entrar en memoria.
 - No se sube nada. Tus archivos de XeFu y tu juego se procesan en tu propia PC; la página solo descarga su motor de Python ([Pyodide](https://pyodide.org)) la primera vez.
-- La beta todavía no lee juegos en `.zip`/`.7z` ni muestra el asistente de compatibilidad. Para eso usá la app de escritorio.
+- Igual que la app de escritorio, busca el juego en la lista de compatibilidad de ConsoleMods y elige sola la versión de XeFu recomendada.
+- La beta todavía no lee juegos en `.zip`/`.7z`. Para eso usá la app de escritorio.
 
 Para probarla en tu PC: `python tools/build_web.py --serve` y abrí <http://127.0.0.1:8000>.
 

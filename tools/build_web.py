@@ -15,7 +15,7 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PY_MODULES = ("xex_lib.py", "patch_xefu.py")
+PY_MODULES = ("xex_lib.py", "patch_xefu.py", "compat_db.py")
 
 
 def build(out_dir: Path) -> Path:

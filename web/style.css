@@ -205,6 +205,49 @@ fieldset {
   gap: 0.25rem;
 }
 
+.compat {
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  padding: 0.6rem 0.8rem;
+  margin: 0.5rem 0 1rem;
+  font-size: 0.9rem;
+  display: grid;
+  gap: 0.2rem;
+}
+
+.compat p {
+  margin: 0;
+}
+
+.compat .muted {
+  color: var(--muted);
+}
+
+.compat .title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+/* Status colors match the desktop app's pills; white text keeps contrast in both themes. */
+.pill {
+  display: inline-block;
+  padding: 0.05rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #ffffff;
+  background: #6b7280;
+}
+
+.pill.official { background: #1d4ed8; }
+.pill.playable { background: #15803d; }
+.pill.ingame { background: #b45309; }
+.pill.menus { background: #c2410c; }
+.pill.unplayable { background: #b91c1c; }
+.pill.untested { background: #4b5563; }
+
 fieldset.choices {
   margin: 0.75rem 0 0;
 }

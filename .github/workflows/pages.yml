@@ -7,6 +7,7 @@ on:
       - "web/**"
       - "tools/xex_lib.py"
       - "tools/patch_xefu.py"
+      - "tools/compat_db.py"
       - "tools/build_web.py"
       - "assets/default.xex"
       - ".github/workflows/pages.yml"

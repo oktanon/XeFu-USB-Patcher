@@ -57,6 +57,31 @@ const STRINGS = {
     cancel: "Cancelar",
     legal:
       "Este sitio no incluye binarios de Microsoft ni juegos. Cada usuario aporta su propio pack de XeFu y su copia del juego.",
+    compatLoading: "Cargando la lista de compatibilidad de ConsoleMods…",
+    compatError: "No se pudo descargar la lista de ConsoleMods (¿sin conexión?). Se usa config_loader_xefu7.xex.",
+    compatNoGame: "Cargá un juego para ver su compatibilidad en ConsoleMods y el XeFu recomendado.",
+    compatNotFound: "Este juego no aparece en la lista de ConsoleMods. Se usa config_loader_xefu7.xex.",
+    via: { title_id: "por Title ID", xbe_title: "por el nombre del XBE", filename: "por el nombre del archivo" },
+    recAuto: (x) => `Recomendado: ${x} (autoseleccionado)`,
+    recManual: (x, cur) => `Recomendado: ${x} (elegiste: ${cur})`,
+    recMissing: (x) => `Recomendado: ${x} (¡falta en tu pack!)`,
+    recPlain: (x) => `Recomendado: ${x}`,
+    alts: (a) => `Otras opciones viables: ${a}`,
+    noAlts: "No hay otras versiones de XeFu viables reportadas.",
+    issues: (i) => `Notas: ${i}`,
+    cfgFound: (n) => `Config de la comunidad encontrado en Configs\\: ${n}`,
+    cfgNone: (tid) => `Sin config especial para ${tid} en Configs\\.`,
+    selWarn: (x, st, rec) => `${x} figura como «${st}». Recomendado: ${rec}.`,
+    reasons: {
+      rec_reason_config: "Config Loader XeFu 7 + Configs\\*.bin de la comunidad mejora estabilidad y parches.",
+      rec_reason_official: "Soporte oficial de retrocompatibilidad de Microsoft en este XeFu.",
+      rec_reason_playable: "Mejor versión reportada como jugable por la comunidad en ConsoleMods.",
+      rec_reason_ingame: "Mejor compatibilidad In-Game reportada (puede tener fallos gráficos o de FPS).",
+      rec_reason_menus: "Solo llega a menús según reportes; se cuelga al entrar al juego.",
+      rec_reason_unplayable: "Marcado como injugable en las versiones de XeFu probadas.",
+      rec_reason_untested: "Sin pruebas registradas en ConsoleMods; se sugiere Config Loader XeFu 7.",
+      rec_reason_default: "XeFu recomendado por defecto con soporte de Configs\\*.bin.",
+    },
     engineLoading: "Cargando motor de parcheo…",
     engineReady: "Motor de parcheo listo.",
     engineError: "No se pudo cargar el motor de parcheo: ",
@@ -125,6 +150,31 @@ const STRINGS = {
     cancel: "Cancel",
     legal:
       "This site contains no Microsoft binaries and no games. Each user supplies their own XeFu pack and their own copy of the game.",
+    compatLoading: "Loading the ConsoleMods compatibility list…",
+    compatError: "Couldn't download the ConsoleMods list (offline?). Using config_loader_xefu7.xex.",
+    compatNoGame: "Load a game to see its ConsoleMods compatibility rating and recommended XeFu.",
+    compatNotFound: "This game isn't in the ConsoleMods list. Using config_loader_xefu7.xex.",
+    via: { title_id: "by Title ID", xbe_title: "by XBE title", filename: "by file name" },
+    recAuto: (x) => `Recommended: ${x} (auto-selected)`,
+    recManual: (x, cur) => `Recommended: ${x} (selected: ${cur})`,
+    recMissing: (x) => `Recommended: ${x} (missing in your pack!)`,
+    recPlain: (x) => `Recommended: ${x}`,
+    alts: (a) => `Other viable XeFu: ${a}`,
+    noAlts: "No other viable XeFu variants reported.",
+    issues: (i) => `Notes: ${i}`,
+    cfgFound: (n) => `Community config found in Configs\\: ${n}`,
+    cfgNone: (tid) => `No special config for ${tid} in Configs\\.`,
+    selWarn: (x, st, rec) => `${x} is rated “${st}”. Recommended: ${rec}.`,
+    reasons: {
+      rec_reason_config: "XeFu 7 Config Loader + matching Configs\\*.bin improves fixes & widescreen.",
+      rec_reason_official: "Officially supported by Microsoft backward compatibility on this XeFu.",
+      rec_reason_playable: "Highest community-tested playable build in ConsoleMods list.",
+      rec_reason_ingame: "Best reported in-game compatibility (expect minor/major issues).",
+      rec_reason_menus: "Reaches menus only in community reports; crashes in-game.",
+      rec_reason_unplayable: "Marked unplayable across reported XeFu builds.",
+      rec_reason_untested: "Untested across XeFu builds; defaulting to Config Loader XeFu 7.",
+      rec_reason_default: "Default recommended XeFu with community Configs\\*.bin support.",
+    },
     engineLoading: "Loading patching engine…",
     engineReady: "Patching engine ready.",
     engineError: "Couldn't load the patching engine: ",
@@ -151,7 +201,18 @@ const STRINGS = {
 };
 
 const $ = (id) => document.getElementById(id);
-const state = { lang: "es", profiles: [], pack: null, packName: "", game: null, busy: false, abort: null };
+const state = {
+  lang: "es",
+  profiles: [],
+  statusMeta: {},
+  pack: null,
+  packName: "",
+  game: null,
+  busy: false,
+  abort: null,
+  compatState: "loading", // "loading" | "ready" | "error"
+  compat: null, // web_bridge.recommend() result for the current game
+};
 const t = (key, ...args) => {
   const v = STRINGS[state.lang][key];
   return typeof v === "function" ? v(...args) : v;
@@ -183,6 +244,14 @@ class PythonWorker {
     return this.call("init");
   }
 
+  loadCompat(compat, mobcat) {
+    return this.call("loadCompat", { compat, mobcat });
+  }
+
+  recommend(payload) {
+    return this.call("recommend", payload);
+  }
+
   build(payload) {
     const transfer = [payload.xefu, payload.launcher, payload.logo].filter(Boolean);
     return this.call("build", payload, transfer);
@@ -201,6 +270,7 @@ function applyLanguage() {
   renderPackStatus();
   renderProfiles();
   renderGameInfo();
+  renderCompat();
 }
 
 // --- rendering ---
@@ -229,8 +299,14 @@ function renderProfiles() {
   const previous = select.value;
   select.replaceChildren();
   const avail = state.pack ? availableProfiles(state.pack, state.profiles) : [];
+  const statuses = state.compat?.statuses ?? {};
+  const recFn = state.compat?.rec?.recommended_filename;
   for (const p of avail) {
-    select.add(new Option(state.lang === "es" ? p.label_es : p.label_en, p.filename));
+    let label = state.lang === "es" ? p.label_es : p.label_en;
+    if (state.compat?.match) {
+      label = `${p.filename === recFn ? "★ " : ""}${p.filename} — [${statusText(statuses[p.filename], true)}]`;
+    }
+    select.add(new Option(label, p.filename));
   }
   select.disabled = !avail.length;
   if (avail.some((p) => p.filename === previous)) select.value = previous;
@@ -302,6 +378,139 @@ function log(msg) {
   $("log").scrollTop = $("log").scrollHeight;
 }
 
+// --- ConsoleMods compatibility advisor (tools/compat_db.py running in Pyodide) ---
+
+function statusText(key, short = false) {
+  const m = state.statusMeta[key] ?? state.statusMeta.unknown;
+  if (!m) return key ?? "";
+  return m[`${short ? "short" : "label"}_${state.lang}`];
+}
+
+function statusRank(key) {
+  return (state.statusMeta[key] ?? state.statusMeta.unknown)?.rank ?? -1;
+}
+
+/** Port of build_usb_package.list_available_xefu: {filename: usable with its xefutitle}. */
+function availabilityMap() {
+  if (!state.pack) return {};
+  const avail = new Set(availableProfiles(state.pack, state.profiles).map((p) => p.filename));
+  return Object.fromEntries(state.profiles.map((p) => [p.filename, avail.has(p.filename)]));
+}
+
+/** Port of game_loader.find_matching_configs for a folder pack. */
+function matchingConfigs() {
+  const tid = state.game?.xbeInfo?.titleIdHex;
+  if (!state.pack || !tid) return [];
+  return [...state.pack.values()]
+    .filter((f) => /^configs\/[^/]+\.bin$/i.test(f.path) && f.path.split("/")[1].toUpperCase().startsWith(tid))
+    .map((f) => f.path.split("/")[1])
+    .sort();
+}
+
+let compatSeq = 0;
+
+/** Re-run the match and recommendation, and auto-select the recommended XeFu like the desktop app. */
+async function refreshCompat() {
+  const seq = ++compatSeq;
+  let result = null;
+  if (state.game && state.compatState === "ready") {
+    const g = state.game;
+    try {
+      result = await python.recommend({
+        titleIdHex: g.xbeInfo?.titleIdHex,
+        xbeTitle: g.xbeInfo?.titleName,
+        sourceName: g.sourceName,
+        available: availabilityMap(),
+        hasCommunityConfig: matchingConfigs().length > 0,
+      });
+    } catch (err) {
+      console.error(err);
+    }
+  }
+  if (seq !== compatSeq) return;
+  state.compat = result;
+  renderProfiles();
+  const rec = result?.rec;
+  if (rec?.is_available_in_pack && [...$("profile").options].some((o) => o.value === rec.recommended_filename)) {
+    $("profile").value = rec.recommended_filename;
+  }
+  renderProfileDesc();
+  renderCompat();
+  updateButtons();
+}
+
+function renderCompat() {
+  const box = $("compat");
+  const line = (text, cls) => Object.assign(document.createElement("p"), { textContent: text, className: cls ?? "" });
+  const rows = [];
+  const c = state.compat;
+  if (state.compatState === "loading") rows.push(line(t("compatLoading"), "muted"));
+  else if (state.compatState === "error") rows.push(line(t("compatError"), "muted"));
+  else if (!state.game) rows.push(line(t("compatNoGame"), "muted"));
+  else if (!c?.match) rows.push(line(t("compatNotFound"), "muted"));
+  else {
+    const m = c.match;
+    const rec = c.rec;
+    const title = document.createElement("p");
+    title.className = "title";
+    const pill = Object.assign(document.createElement("span"), {
+      className: `pill ${m.overall_status}`,
+      textContent: statusText(m.overall_status),
+    });
+    const name = Object.assign(document.createElement("strong"), { textContent: m.name });
+    const via = Object.assign(document.createElement("span"), {
+      className: "muted",
+      textContent: `ConsoleMods, ${t("via")[m.method] ?? m.method}`,
+    });
+    title.append(pill, name, via);
+    rows.push(title);
+
+    const selected = $("profile").value;
+    const recFn = rec.recommended_filename;
+    let recText;
+    if (state.pack && !rec.is_available_in_pack) recText = t("recMissing", recFn);
+    else if (!selected) recText = t("recPlain", recFn);
+    else if (selected === recFn) recText = t("recAuto", recFn);
+    else recText = t("recManual", recFn, selected);
+    rows.push(line(`${recText} — ${statusText(rec.recommended_status)}`));
+    rows.push(line(t("reasons")[rec.reason_key] ?? "", "muted"));
+
+    if (selected && selected !== recFn && statusRank(c.statuses[selected]) < statusRank(rec.recommended_status)) {
+      rows.push(line(t("selWarn", selected, statusText(c.statuses[selected]), recFn), "warn"));
+    }
+    const alts = rec.alternatives.map(([fn, st]) => `${fn} (${statusText(st, true)})`);
+    rows.push(line(alts.length ? t("alts", alts.join(", ")) : t("noAlts"), "muted"));
+    if (m.known_issues) rows.push(line(t("issues", m.known_issues), "muted"));
+  }
+  const tid = state.game?.xbeInfo?.titleIdHex;
+  if (state.game && state.pack && tid) {
+    const cfgs = matchingConfigs();
+    rows.push(line(cfgs.length ? t("cfgFound", cfgs.join(", ")) : t("cfgNone", tid), "muted"));
+  }
+  box.replaceChildren(...rows);
+}
+
+async function loadCompatList(sources) {
+  try {
+    const get = async (url, required) => {
+      const res = await fetch(url).catch((err) => (required ? Promise.reject(err) : null));
+      if (!res?.ok) {
+        if (required) throw new Error(`${url} (${res?.status})`);
+        return null;
+      }
+      return res.text();
+    };
+    const [compat, mobcat] = await Promise.all([get(sources.compat, true), get(sources.mobcat, false)]);
+    const info = await python.loadCompat(compat, mobcat);
+    if (!info.entries) throw new Error("empty compatibility list");
+    state.compatState = "ready";
+  } catch (err) {
+    console.error(err);
+    state.compatState = "error";
+  }
+  await refreshCompat();
+}
+
 // --- pickers ---
 
 async function pickDirectory(id) {
@@ -332,6 +541,7 @@ function setPack(name, files) {
   state.pack = resolveCompatPack(files);
   renderPackStatus();
   renderProfiles();
+  refreshCompat();
 }
 
 async function setGame(loader) {
@@ -345,6 +555,7 @@ async function setGame(loader) {
     $("progress-label").textContent = "";
     renderGameInfo();
     updateButtons();
+    refreshCompat();
   }
 }
 
@@ -390,6 +601,7 @@ $("game-folder-input").addEventListener(
 
 $("profile").addEventListener("change", () => {
   renderProfileDesc();
+  renderCompat();
   updateButtons();
 });
 for (const el of document.querySelectorAll('input[name="mode"], input[name="dest"]')) {
@@ -505,8 +717,10 @@ Promise.all([
     return r.arrayBuffer();
   }),
 ])
-  .then(([profiles, launcher]) => {
-    state.profiles = profiles;
+  .then(([init, launcher]) => {
+    state.profiles = init.profiles;
+    state.statusMeta = init.statusMeta;
+    loadCompatList(init.compatSources);
     launcherBytes = new Uint8Array(launcher);
     $("engine-status").textContent = t("engineReady");
     $("engine-status").dataset.i18n = "engineReady";

@@ -1,8 +1,9 @@
-// Runs the desktop patcher (tools/patch_xefu.py + tools/xex_lib.py) inside Pyodide, off the main thread.
+// Runs the desktop patcher and XeFu advisor (tools/patch_xefu.py, xex_lib.py, compat_db.py) inside Pyodide,
+// off the main thread.
 // Pyodide itself is downloaded from the jsDelivr CDN once; the user's files never leave the browser.
 
 const PYODIDE_VERSION = "0.29.3";
-const PY_FILES = ["xex_lib.py", "patch_xefu.py", "web_bridge.py"];
+const PY_FILES = ["xex_lib.py", "patch_xefu.py", "compat_db.py", "web_bridge.py"];
 
 importScripts(`https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/pyodide.js`);
 
@@ -14,6 +15,7 @@ async function init() {
   pyodide.FS.mkdirTree("/app");
   pyodide.FS.mkdirTree("/io/in");
   pyodide.FS.mkdirTree("/io/out");
+  pyodide.FS.mkdirTree("/data");
   for (const name of PY_FILES) {
     const res = await fetch(new URL(`py/${name}`, self.location.href));
     if (!res.ok) throw new Error(`No se pudo cargar py/${name} (${res.status})`);
@@ -69,8 +71,28 @@ self.onmessage = async ({ data: { id, cmd, payload } }) => {
     pyodideReady ??= init();
     const pyodide = await pyodideReady;
     let result;
+    const bridge = pyodide.pyimport("web_bridge");
     if (cmd === "init") {
-      result = JSON.parse(pyodide.pyimport("web_bridge").profiles_json());
+      result = {
+        profiles: JSON.parse(bridge.profiles_json()),
+        statusMeta: JSON.parse(bridge.status_meta_json()),
+        compatSources: JSON.parse(bridge.compat_sources_json()),
+      };
+    } else if (cmd === "loadCompat") {
+      // Same file names as the desktop cache in data/; compat_db accepts the raw mirror lists there.
+      pyodide.FS.writeFile("/data/consolemods_compat.json", payload.compat);
+      if (payload.mobcat) pyodide.FS.writeFile("/data/mobcat_titleids.json", payload.mobcat);
+      result = JSON.parse(bridge.load_compat());
+    } else if (cmd === "recommend") {
+      result = JSON.parse(
+        bridge.recommend(
+          payload.titleIdHex ?? "",
+          payload.xbeTitle ?? "",
+          payload.sourceName ?? "",
+          JSON.stringify(payload.available),
+          payload.hasCommunityConfig
+        )
+      );
     } else if (cmd === "build") {
       result = await build(pyodide, payload);
     } else {
